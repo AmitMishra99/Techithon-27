@@ -57,14 +57,25 @@ function localBackendProxyPlugin(): Plugin {
 }
 
 export default defineConfig(() => {
+  const frontendDir = import.meta.dirname;
+  const repoRoot = path.resolve(frontendDir, '..');
+  const distDir = path.resolve(repoRoot, 'dist');
+  const envDir = fs.existsSync(path.resolve(frontendDir, '.env')) ? frontendDir : repoRoot;
+
   return {
+    root: frontendDir,
+    publicDir: path.resolve(frontendDir, 'public'),
+    envDir,
+    build: {
+      outDir: distDir,
+      emptyOutDir: true,
+    },
     plugins: [
       react(),
       tailwindcss(),
       localBackendProxyPlugin(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Copies frontend/src/assets into dist/ so root-relative URLs like
+      // "/src/assets/images/..." still resolve in production builds. Do not remove.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -72,8 +83,7 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(import.meta.dirname, 'dist');
-          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
+          const srcAssets = path.resolve(frontendDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -83,7 +93,7 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(import.meta.dirname, '.'),
+        '@': frontendDir,
       },
     },
     server: {

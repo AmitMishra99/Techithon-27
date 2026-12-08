@@ -10,7 +10,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SPONSORS_ASSETS_DIR = path.resolve(
   __dirname,
-  "../../public/assets/sponsors"
+  "../../frontend/public/assets/sponsors"
 );
 
 export const TECHITHON_SPONSORS = [
