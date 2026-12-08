@@ -20,6 +20,7 @@ interface MemberFormState {
 interface RegistrationSuccessState {
   registrationId: string;
   eventTitle: string;
+  teamName: string;
   teamSize: number;
   registrationStatus: string;
 }
@@ -89,6 +90,7 @@ export function EventRegistrationModal({
 }: EventRegistrationModalProps) {
   const { user, signingIn, authError, signIn, clearError } = useAuth();
 
+  const [teamName, setTeamName] = useState('');
   const [leaderName, setLeaderName] = useState('');
   const [leaderPhone, setLeaderPhone] = useState('');
   const [leaderCollegeName, setLeaderCollegeName] = useState('');
@@ -101,6 +103,7 @@ export function EventRegistrationModal({
 
   useEffect(() => {
     if (!event) return;
+    setTeamName('');
     setLeaderName(user?.displayName?.trim() || user?.email?.split('@')[0] || '');
     setLeaderPhone('');
     setLeaderCollegeName('');
@@ -161,6 +164,12 @@ export function EventRegistrationModal({
     e.preventDefault();
     if (!user || submitting) return;
     setFormError(null);
+
+    const trimmedTeamName = teamName.trim();
+    if (!trimmedTeamName) {
+      setFormError('Team name is required.');
+      return;
+    }
 
     const trimmedLeader = {
       name: leaderName.trim(),
@@ -267,6 +276,7 @@ export function EventRegistrationModal({
           Authorization: `Bearer ${idToken}`,
         },
         body: JSON.stringify({
+          teamName: trimmedTeamName,
           leader: trimmedLeader,
           members: isIndividual ? [] : sanitizedMembers,
         }),
@@ -278,6 +288,7 @@ export function EventRegistrationModal({
         message?: string;
         registration?: {
           registrationId: string;
+          teamName?: string;
           teamSize: number;
           registrationStatus: string;
         };
@@ -298,6 +309,7 @@ export function EventRegistrationModal({
       setConfirmation({
         registrationId: payload.registration.registrationId,
         eventTitle: event.title,
+        teamName: payload.registration.teamName || trimmedTeamName,
         teamSize: payload.registration.teamSize,
         registrationStatus: payload.registration.registrationStatus,
       });
@@ -449,6 +461,10 @@ export function EventRegistrationModal({
                 <span className="text-on-surface">{confirmation.eventTitle}</span>
               </div>
               <div className="flex flex-col gap-1">
+                <span className="text-on-surface-variant">TEAM NAME</span>
+                <span className="text-on-surface font-semibold">{confirmation.teamName}</span>
+              </div>
+              <div className="flex flex-col gap-1">
                 <span className="text-on-surface-variant">TEAM SIZE</span>
                 <span className="text-on-surface">{confirmation.teamSize}</span>
               </div>
@@ -467,8 +483,40 @@ export function EventRegistrationModal({
         ) : (
           /* Step 2: Registration Form */
           <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
+            {/* Compulsory Team Name */}
+            <section className="flex flex-col gap-2">
+              <label className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-headline text-sm font-bold text-on-surface">
+                    Team Name <span className="text-error" aria-hidden="true">*</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-on-surface-variant">
+                    COMPULSORY
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={teamName}
+                  onChange={(e) => {
+                    setTeamName(e.target.value);
+                    if (formError === 'Team name is required.') {
+                      setFormError(null);
+                    }
+                  }}
+                  placeholder={
+                    isIndividual
+                      ? 'Enter team name or solo squad handle'
+                      : 'e.g. Cyber Phoenix'
+                  }
+                  className={inputClass}
+                />
+              </label>
+            </section>
+
             {/* Team Leader Section */}
-            <section className="flex flex-col gap-3">
+            <section className="flex flex-col gap-3 border-t border-outline-variant/60 pt-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-headline text-base font-bold text-on-surface">
                   {isIndividual ? 'Participant Information' : 'Team Leader Information'}
@@ -714,8 +762,8 @@ export function EventRegistrationModal({
 
               <button
                 type="submit"
-                disabled={submitting}
-                className={`min-h-[44px] px-6 py-2.5 rounded-md font-label text-sm font-semibold inline-flex items-center justify-center gap-2 transition-transform duration-150 hover:scale-[1.02] active:scale-95 disabled:opacity-60 cursor-pointer whitespace-nowrap ${styles.primaryBtn}`}
+                disabled={submitting || !teamName.trim()}
+                className={`min-h-[44px] px-6 py-2.5 rounded-md font-label text-sm font-semibold inline-flex items-center justify-center gap-2 transition-transform duration-150 hover:scale-[1.02] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap ${styles.primaryBtn}`}
               >
                 <span>
                   {submitting

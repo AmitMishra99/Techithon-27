@@ -86,6 +86,12 @@ const registrationSchema = new mongoose.Schema(
       ref: "Event",
       required: true,
     },
+    teamName: {
+      type: String,
+      required: [true, "Team name is required"],
+      trim: true,
+      maxlength: 120,
+    },
     leader: {
       type: leaderSchema,
       required: true,

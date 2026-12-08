@@ -83,6 +83,14 @@ export const createRegistration = async (req, res) => {
       });
     }
 
+    const teamName = readRequiredString(req.body, "teamName", 120);
+    if (!teamName) {
+      return res.status(400).json({
+        success: false,
+        message: "Team name is required",
+      });
+    }
+
     const rawLeader = req.body.leader;
     if (!isPlainObject(rawLeader)) {
       return res.status(400).json({
@@ -227,6 +235,7 @@ export const createRegistration = async (req, res) => {
 
     const registration = await Registration.create({
       eventId: event._id,
+      teamName,
       leader: {
         userId: uid,
         name: leaderName,
@@ -247,6 +256,7 @@ export const createRegistration = async (req, res) => {
       registration: {
         registrationId: registration._id,
         eventId: registration.eventId,
+        teamName: registration.teamName,
         teamSize: registration.teamSize,
         registrationStatus: registration.registrationStatus,
       },
