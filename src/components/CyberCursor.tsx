@@ -13,19 +13,43 @@ export function CyberCursor() {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!finePointer || reducedMotion) return;
 
-    const interactiveSelector = 'a, button, .event-card, input, select, [role="button"]';
+    const interactiveSelector = 'a, button, .event-card, [role="button"]';
+    const formOrTextSelector =
+      'form, input, textarea, select, label, [contenteditable="true"], [role="dialog"]';
 
     const setCursorVisible = (visible: boolean) => {
       dot.classList.toggle('is-visible', visible);
       ring.classList.toggle('is-visible', visible);
+      if (!visible) {
+        ring.classList.remove('is-hovering');
+        dot.classList.remove('is-hovering');
+      }
+    };
+
+    const isFormFieldElement = (el: EventTarget | null): boolean => {
+      if (!(el instanceof Element)) return false;
+      return Boolean(el.closest('input, textarea, select, [contenteditable="true"]'));
+    };
+
+    const setWritingMode = (active: boolean) => {
+      document.body.classList.toggle('cursor-native-mode', active);
+      if (active) {
+        setCursorVisible(false);
+      }
     };
 
     const handleMouseMove = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target?.closest('.gm-style')) {
+
+      if (
+        document.body.classList.contains('cursor-native-mode') ||
+        target?.closest('.gm-style') ||
+        target?.closest(formOrTextSelector)
+      ) {
         setCursorVisible(false);
         return;
       }
+
       setCursorVisible(true);
       const pos = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
       dot.style.transform = pos;
@@ -34,7 +58,11 @@ export function CyberCursor() {
 
     const handleMouseOver = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target?.closest('.gm-style')) {
+      if (
+        document.body.classList.contains('cursor-native-mode') ||
+        target?.closest('.gm-style') ||
+        target?.closest(formOrTextSelector)
+      ) {
         setCursorVisible(false);
         return;
       }
@@ -46,34 +74,61 @@ export function CyberCursor() {
 
     const handleMouseOut = (e: MouseEvent) => {
       const next = e.relatedTarget as HTMLElement | null;
-      if (next?.closest(interactiveSelector)) return;
+      if (next?.closest(interactiveSelector) && !next?.closest(formOrTextSelector)) return;
       ring.classList.remove('is-hovering');
       dot.classList.remove('is-hovering');
     };
 
     const handleMouseLeaveWindow = () => {
       setCursorVisible(false);
-      ring.classList.remove('is-hovering', 'is-clicking');
-      dot.classList.remove('is-hovering');
     };
 
-    const handleMouseDown = () => ring.classList.add('is-clicking');
-    const handleMouseUp = () => ring.classList.remove('is-clicking');
+    const handleMouseDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest(formOrTextSelector)) {
+        setCursorVisible(false);
+      }
+    };
+
+    const handleFocusIn = (e: FocusEvent) => {
+      if (isFormFieldElement(e.target)) {
+        setWritingMode(true);
+      }
+    };
+
+    const handleFocusOut = () => {
+      requestAnimationFrame(() => {
+        if (!isFormFieldElement(document.activeElement)) {
+          setWritingMode(false);
+        }
+      });
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (isFormFieldElement(e.target) || isFormFieldElement(document.activeElement)) {
+        setWritingMode(true);
+      }
+    };
 
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
     document.addEventListener('mouseover', handleMouseOver, { passive: true });
     document.addEventListener('mouseout', handleMouseOut, { passive: true });
     document.documentElement.addEventListener('mouseleave', handleMouseLeaveWindow);
     window.addEventListener('mousedown', handleMouseDown, { passive: true });
-    window.addEventListener('mouseup', handleMouseUp, { passive: true });
+    document.addEventListener('focusin', handleFocusIn, { passive: true });
+    document.addEventListener('focusout', handleFocusOut, { passive: true });
+    window.addEventListener('keydown', handleKeyDown, { passive: true });
 
     return () => {
+      document.body.classList.remove('cursor-native-mode');
       window.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseover', handleMouseOver);
       document.removeEventListener('mouseout', handleMouseOut);
       document.documentElement.removeEventListener('mouseleave', handleMouseLeaveWindow);
       window.removeEventListener('mousedown', handleMouseDown);
-      window.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener('focusin', handleFocusIn);
+      document.removeEventListener('focusout', handleFocusOut);
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
 

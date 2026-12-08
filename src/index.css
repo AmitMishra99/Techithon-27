@@ -259,17 +259,58 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  body,
-  a,
-  button,
-  input,
-  select,
-  [role="button"] {
+  body:not(.cursor-native-mode),
+  body:not(.cursor-native-mode) a,
+  body:not(.cursor-native-mode) button,
+  body:not(.cursor-native-mode) .event-card,
+  body:not(.cursor-native-mode) [role="button"] {
     cursor: none !important;
   }
+  body.cursor-native-mode,
+  body.cursor-native-mode *,
+  form,
+  [role="dialog"],
   .gm-style,
   .gm-style * {
     cursor: auto !important;
+  }
+  form a,
+  form button,
+  form label,
+  form select,
+  form [role="button"],
+  [role="dialog"] a,
+  [role="dialog"] button,
+  [role="dialog"] label,
+  [role="dialog"] select,
+  [role="dialog"] [role="button"],
+  body.cursor-native-mode a,
+  body.cursor-native-mode button,
+  body.cursor-native-mode select,
+  body.cursor-native-mode [role="button"],
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="submit"],
+  input[type="button"] {
+    cursor: pointer !important;
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]),
+  textarea,
+  [contenteditable="true"] {
+    cursor: text !important;
+  }
+  input:disabled,
+  input:read-only,
+  textarea:disabled,
+  textarea:read-only,
+  select:disabled,
+  button:disabled,
+  [role="dialog"] button:disabled {
+    cursor: not-allowed !important;
+  }
+  body.cursor-native-mode #cyber-cursor-dot,
+  body.cursor-native-mode #cyber-cursor-ring {
+    opacity: 0 !important;
   }
   #cyber-cursor-dot.is-visible,
   #cyber-cursor-ring.is-visible {
@@ -283,7 +324,7 @@
     margin-top: -4px;
     background-color: #00F0FF;
     box-shadow: 0 0 12px rgba(0, 240, 255, 0.9), 0 0 24px rgba(0, 240, 255, 0.45);
-    transition: background-color 150ms ease, box-shadow 150ms ease, transform 120ms ease, opacity 150ms ease;
+    transition: background-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
   }
   #cyber-cursor-ring {
     display: block;
@@ -298,7 +339,8 @@
       margin 200ms cubic-bezier(0.16, 1, 0.3, 1),
       border-color 180ms ease,
       box-shadow 180ms ease,
-      background-color 180ms ease;
+      background-color 180ms ease,
+      opacity 150ms ease;
   }
   #cyber-cursor-ring.is-hovering {
     width: 54px;
@@ -312,12 +354,6 @@
   #cyber-cursor-dot.is-hovering {
     background-color: #FF4A8D;
     box-shadow: 0 0 16px rgba(255, 74, 141, 1), 0 0 28px rgba(255, 74, 141, 0.65);
-  }
-  #cyber-cursor-ring.is-clicking {
-    width: 26px;
-    height: 26px;
-    margin-left: -13px;
-    margin-top: -13px;
   }
 }
 
