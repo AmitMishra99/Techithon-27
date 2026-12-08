@@ -1,0 +1,19 @@
+{
+  "name": "techithon-27-backend",
+  "version": "1.0.0",
+  "description": "Backend API server for TECHITHON'27",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "mongoose": "^9.13.2"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  }
+}
