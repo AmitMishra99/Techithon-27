@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import { connectDB } from "./config/db.js";
+import { seedEventsIfEmpty } from "./data/eventsSeed.js";
 import authRoutes from "./routes/authRoutes.js";
 import eventRoutes from "./routes/eventRoutes.js";
 import registrationRoutes from "./routes/registrationRoutes.js";
@@ -49,6 +50,7 @@ app.use("/api/registrations", registrationRoutes);
 
 const startServer = async () => {
   await connectDB();
+  await seedEventsIfEmpty();
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
   });

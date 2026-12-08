@@ -1,0 +1,732 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { LogIn, Plus, Trash2, CheckCircle2, X } from 'lucide-react';
+import { useAuth } from '../auth';
+import { type AccentTone, type EventCategoryItem } from '../data/festivalData';
+
+interface EventRegistrationModalProps {
+  event: EventCategoryItem | null;
+  onClose: () => void;
+}
+
+interface MemberFormState {
+  name: string;
+  email: string;
+  phone: string;
+  collegeName: string;
+  branch: string;
+  year: string;
+}
+
+interface RegistrationSuccessState {
+  registrationId: string;
+  eventTitle: string;
+  teamSize: number;
+  registrationStatus: string;
+}
+
+const EMPTY_MEMBER: MemberFormState = {
+  name: '',
+  email: '',
+  phone: '',
+  collegeName: '',
+  branch: '',
+  year: '',
+};
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PHONE_REGEX = /^\+?[0-9]{10,15}$/;
+const OBJECT_ID_REGEX = /^[a-fA-F0-9]{24}$/;
+
+const MODAL_ACCENT_MAP: Record<
+  AccentTone,
+  { border: string; accentText: string; primaryBtn: string }
+> = {
+  primary: {
+    border: 'border-primary/70',
+    accentText: 'text-primary',
+    primaryBtn:
+      'bg-primary text-on-primary glow-cyan focus-visible:outline-primary',
+  },
+  secondary: {
+    border: 'border-secondary/70',
+    accentText: 'text-secondary',
+    primaryBtn:
+      'bg-secondary text-on-secondary glow-magenta focus-visible:outline-secondary',
+  },
+  tertiary: {
+    border: 'border-tertiary/70',
+    accentText: 'text-tertiary',
+    primaryBtn:
+      'bg-tertiary text-on-tertiary glow-blue focus-visible:outline-tertiary',
+  },
+};
+
+function formatDeadline(isoDate: string): string {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return 'TBA';
+  return parsed.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function formatFee(fee: number): string {
+  return fee === 0 ? 'Free' : `₹${fee.toLocaleString('en-IN')}`;
+}
+
+function createInitialMembers(event: EventCategoryItem | null): MemberFormState[] {
+  if (!event || event.registrationType === 'individual') {
+    return [];
+  }
+  const requiredExtra = Math.max(0, event.minTeamSize - 1);
+  return Array.from({ length: requiredExtra }, () => ({ ...EMPTY_MEMBER }));
+}
+
+export function EventRegistrationModal({
+  event,
+  onClose,
+}: EventRegistrationModalProps) {
+  const { user, signingIn, authError, signIn, clearError } = useAuth();
+
+  const [leaderName, setLeaderName] = useState('');
+  const [leaderPhone, setLeaderPhone] = useState('');
+  const [leaderCollegeName, setLeaderCollegeName] = useState('');
+  const [leaderBranch, setLeaderBranch] = useState('');
+  const [leaderYear, setLeaderYear] = useState('');
+  const [members, setMembers] = useState<MemberFormState[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmation, setConfirmation] = useState<RegistrationSuccessState | null>(null);
+
+  useEffect(() => {
+    if (!event) return;
+    setLeaderName(user?.displayName?.trim() || user?.email?.split('@')[0] || '');
+    setLeaderPhone('');
+    setLeaderCollegeName('');
+    setLeaderBranch('');
+    setLeaderYear('');
+    setMembers(createInitialMembers(event));
+    setFormError(null);
+    setSubmitting(false);
+    setConfirmation(null);
+  }, [event?.id, user?.uid]);
+
+  useEffect(() => {
+    if (!event) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [event, onClose]);
+
+  if (!event) return null;
+
+  const styles = MODAL_ACCENT_MAP[event.accent];
+  const isIndividual = event.registrationType === 'individual';
+  const currentTeamSize = 1 + members.length;
+  const canAddMember = !isIndividual && currentTeamSize < event.maxTeamSize;
+  const canRemoveMember = !isIndividual && currentTeamSize > event.minTeamSize;
+
+  const handleMemberChange = (
+    index: number,
+    field: keyof MemberFormState,
+    value: string,
+  ) => {
+    setMembers((prev) =>
+      prev.map((member, idx) => (idx === index ? { ...member, [field]: value } : member)),
+    );
+  };
+
+  const handleAddMember = () => {
+    if (!canAddMember) return;
+    setFormError(null);
+    setMembers((prev) => [...prev, { ...EMPTY_MEMBER }]);
+  };
+
+  const handleRemoveMember = (index: number) => {
+    if (!canRemoveMember) return;
+    setFormError(null);
+    setMembers((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!user || submitting) return;
+    setFormError(null);
+
+    const trimmedLeader = {
+      name: leaderName.trim(),
+      phone: leaderPhone.replace(/[\s()-]/g, '').trim(),
+      collegeName: leaderCollegeName.trim(),
+      branch: leaderBranch.trim(),
+      year: leaderYear.trim(),
+    };
+
+    if (
+      !trimmedLeader.name ||
+      !trimmedLeader.collegeName ||
+      !trimmedLeader.branch ||
+      !trimmedLeader.year
+    ) {
+      setFormError('Please fill in all team leader details.');
+      return;
+    }
+
+    if (!PHONE_REGEX.test(trimmedLeader.phone)) {
+      setFormError('Leader phone number must be 10 to 15 digits.');
+      return;
+    }
+
+    const leaderEmail = (user.email || '').trim().toLowerCase();
+    if (!EMAIL_REGEX.test(leaderEmail)) {
+      setFormError('Your signed-in account must include a valid email address.');
+      return;
+    }
+
+    const seenEmails = new Set<string>([leaderEmail]);
+    const sanitizedMembers: MemberFormState[] = [];
+
+    if (!isIndividual) {
+      if (currentTeamSize < event.minTeamSize) {
+        setFormError(
+          `Team size must be at least ${event.minTeamSize} (including the team leader).`,
+        );
+        return;
+      }
+      if (currentTeamSize > event.maxTeamSize) {
+        setFormError(
+          `Team size cannot exceed ${event.maxTeamSize} (including the team leader).`,
+        );
+        return;
+      }
+
+      for (let i = 0; i < members.length; i += 1) {
+        const m = members[i];
+        const cleanedMember: MemberFormState = {
+          name: m.name.trim(),
+          email: m.email.trim().toLowerCase(),
+          phone: m.phone.replace(/[\s()-]/g, '').trim(),
+          collegeName: m.collegeName.trim(),
+          branch: m.branch.trim(),
+          year: m.year.trim(),
+        };
+
+        if (
+          !cleanedMember.name ||
+          !cleanedMember.collegeName ||
+          !cleanedMember.branch ||
+          !cleanedMember.year
+        ) {
+          setFormError(`Please complete all academic and contact fields for Member #${i + 1}.`);
+          return;
+        }
+
+        if (!EMAIL_REGEX.test(cleanedMember.email)) {
+          setFormError(`Please enter a valid email address for Member #${i + 1}.`);
+          return;
+        }
+
+        if (seenEmails.has(cleanedMember.email)) {
+          setFormError(`Duplicate email address detected for Member #${i + 1}.`);
+          return;
+        }
+        seenEmails.add(cleanedMember.email);
+
+        if (!PHONE_REGEX.test(cleanedMember.phone)) {
+          setFormError(`Member #${i + 1} phone number must be 10 to 15 digits.`);
+          return;
+        }
+
+        sanitizedMembers.push(cleanedMember);
+      }
+    }
+
+    setSubmitting(true);
+
+    try {
+      const targetEventId = event._id || event.id;
+      if (!OBJECT_ID_REGEX.test(targetEventId)) {
+        setFormError('Invalid event identifier from MongoDB. Please refresh the events list.');
+        return;
+      }
+
+      const apiBaseUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || '';
+      const idToken = await user.getIdToken();
+      const response = await fetch(`${apiBaseUrl}/api/registrations/${targetEventId}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          leader: trimmedLeader,
+          members: isIndividual ? [] : sanitizedMembers,
+        }),
+      });
+
+      const payload = (await response.json()) as {
+        success?: boolean;
+        offline?: boolean;
+        message?: string;
+        registration?: {
+          registrationId: string;
+          teamSize: number;
+          registrationStatus: string;
+        };
+      };
+
+      if (payload.offline) {
+        setFormError(
+          'Backend server is offline. Please ensure the Express + MongoDB backend is running to complete registration.',
+        );
+        return;
+      }
+
+      if (!response.ok || !payload.success || !payload.registration) {
+        setFormError(payload.message || 'Registration failed. Please try again.');
+        return;
+      }
+
+      setConfirmation({
+        registrationId: payload.registration.registrationId,
+        eventTitle: event.title,
+        teamSize: payload.registration.teamSize,
+        registrationStatus: payload.registration.registrationStatus,
+      });
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to submit registration right now. Please try again.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const inputClass =
+    'w-full min-h-[42px] px-3 py-2 rounded-md bg-surface-container border border-outline-variant text-sm text-on-surface placeholder:text-on-surface-variant/55 focus:outline-none focus:border-primary transition-colors';
+
+  return (
+    <div
+      id="event-registration-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/80 backdrop-blur-sm p-3 sm:p-gutter-lg"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="registration-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className={`w-full max-w-2xl max-h-[90dvh] overflow-y-auto no-scrollbar rounded-lg bg-surface-container-low border ${styles.border} p-4 min-[380px]:p-6 sm:p-8 flex flex-col gap-5 shadow-[0_24px_60px_rgba(0,0,0,0.7)]`}
+      >
+        {/* Modal Header */}
+        <div className="flex items-start justify-between gap-4 pb-4 border-b border-outline-variant/70">
+          <div className="flex flex-col gap-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs text-on-surface-variant tabular-nums">
+              <span className={styles.accentText}>{event.category}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {isIndividual
+                  ? 'Individual (1)'
+                  : `Team (${event.minTeamSize}–${event.maxTeamSize})`}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{formatFee(event.registrationFee)}</span>
+              <span aria-hidden="true">·</span>
+              <span>Due {formatDeadline(event.registrationDeadline)}</span>
+            </div>
+            <h2
+              id="registration-modal-title"
+              className="font-headline text-xl sm:text-headline-md text-on-surface"
+            >
+              Register for {event.title}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close registration dialog"
+            className="inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-full bg-surface-container border border-outline-variant text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Gate 1: User Not Logged In */}
+        {!user ? (
+          <div className="flex flex-col gap-5 py-2">
+            <div className="flex flex-col gap-2">
+              <h3 className="font-headline text-lg text-on-surface">
+                Sign in to continue registration
+              </h3>
+              <p className="font-body text-sm text-on-surface-variant leading-relaxed">
+                Please log in with your Google account first. As soon as you sign in, you will
+                proceed directly to the registration form for{' '}
+                <span className="text-on-surface font-medium">{event.title}</span>.
+              </p>
+            </div>
+
+            {authError && (
+              <div
+                role="alert"
+                className="rounded-md bg-error-container/40 border border-error/60 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-on-error-container"
+              >
+                <span>{authError}</span>
+                <button
+                  type="button"
+                  onClick={clearError}
+                  aria-label="Dismiss login error"
+                  className="text-on-error-container hover:opacity-80 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[44px] px-4 py-2 rounded-md bg-surface-container border border-outline-variant font-label text-sm text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => void signIn()}
+                className={`min-h-[44px] px-5 py-2.5 rounded-md font-label text-sm font-semibold inline-flex items-center justify-center gap-2 transition-transform duration-150 hover:scale-[1.02] active:scale-95 disabled:opacity-60 cursor-pointer whitespace-nowrap ${styles.primaryBtn}`}
+              >
+                <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{signingIn ? 'Signing in...' : 'Continue with Google'}</span>
+              </button>
+            </div>
+          </div>
+        ) : confirmation ? (
+          /* Step 3: Registration Confirmation */
+          <div className="flex flex-col gap-5 py-2">
+            <div className="flex items-start gap-3">
+              <CheckCircle2
+                className={`w-6 h-6 shrink-0 mt-0.5 ${styles.accentText}`}
+                aria-hidden="true"
+              />
+              <div className="flex flex-col gap-1">
+                <h3 className="font-headline text-lg text-on-surface">
+                  Registration Submitted
+                </h3>
+                <p className="font-body text-sm text-on-surface-variant leading-relaxed">
+                  Your registration has been verified and saved in MongoDB.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-md bg-surface-container border border-outline-variant p-4 font-mono text-xs tabular-nums">
+              <div className="flex flex-col gap-1">
+                <span className="text-on-surface-variant">REGISTRATION ID</span>
+                <span className="text-on-surface font-semibold break-all">
+                  {confirmation.registrationId}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-on-surface-variant">STATUS</span>
+                <span className={`${styles.accentText} font-semibold uppercase`}>
+                  {confirmation.registrationStatus}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-on-surface-variant">EVENT</span>
+                <span className="text-on-surface">{confirmation.eventTitle}</span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-on-surface-variant">TEAM SIZE</span>
+                <span className="text-on-surface">{confirmation.teamSize}</span>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className={`min-h-[44px] px-6 py-2.5 rounded-md font-label text-sm font-semibold cursor-pointer whitespace-nowrap ${styles.primaryBtn}`}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          /* Step 2: Registration Form */
+          <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
+            {/* Team Leader Section */}
+            <section className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-headline text-base font-bold text-on-surface">
+                  {isIndividual ? 'Participant Information' : 'Team Leader Information'}
+                </h3>
+                <span className="font-mono text-xs text-on-surface-variant truncate max-w-full">
+                  Signed in as {user.email}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-xs text-on-surface-variant">Full Name</span>
+                  <input
+                    type="text"
+                    required
+                    value={leaderName}
+                    onChange={(e) => setLeaderName(e.target.value)}
+                    placeholder="Amit Mishra"
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-xs text-on-surface-variant">
+                    Verified Email
+                  </span>
+                  <input
+                    type="email"
+                    readOnly
+                    value={user.email || ''}
+                    className={`${inputClass} opacity-75 cursor-not-allowed`}
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-xs text-on-surface-variant">
+                    Phone Number
+                  </span>
+                  <input
+                    type="tel"
+                    required
+                    value={leaderPhone}
+                    onChange={(e) => setLeaderPhone(e.target.value)}
+                    placeholder="9876543210"
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-xs text-on-surface-variant">
+                    College Name
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={leaderCollegeName}
+                    onChange={(e) => setLeaderCollegeName(e.target.value)}
+                    placeholder="Atharva College of Engineering"
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-xs text-on-surface-variant">
+                    Branch / Stream
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={leaderBranch}
+                    onChange={(e) => setLeaderBranch(e.target.value)}
+                    placeholder="EXTC, Computer Engineering, BSc IT"
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-xs text-on-surface-variant">
+                    Academic Year
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={leaderYear}
+                    onChange={(e) => setLeaderYear(e.target.value)}
+                    placeholder="First Year, Second Year, Third Year"
+                    className={inputClass}
+                  />
+                </label>
+              </div>
+            </section>
+
+            {/* Dynamic Team Members Section */}
+            {isIndividual ? (
+              <p className="font-body text-xs text-on-surface-variant border-t border-outline-variant/60 pt-4">
+                This is an individual event (1 participant). No additional team members are
+                needed.
+              </p>
+            ) : (
+              <section className="flex flex-col gap-4 border-t border-outline-variant/60 pt-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-col gap-0.5">
+                    <h3 className="font-headline text-base font-bold text-on-surface">
+                      Additional Team Members
+                    </h3>
+                    <span className="font-mono text-xs text-on-surface-variant tabular-nums">
+                      Team size: {currentTeamSize} / {event.maxTeamSize} · Minimum{' '}
+                      {event.minTeamSize}
+                    </span>
+                  </div>
+
+                  {canAddMember && (
+                    <button
+                      type="button"
+                      onClick={handleAddMember}
+                      className="min-h-[40px] px-3.5 py-2 rounded-md bg-surface-container border border-outline-variant hover:border-primary text-primary font-label text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Add Member</span>
+                    </button>
+                  )}
+                </div>
+
+                {members.length === 0 ? (
+                  <p className="font-body text-xs text-on-surface-variant">
+                    No additional members added yet.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-4">
+                    {members.map((member, index) => (
+                      <div
+                        key={`member-${index}`}
+                        className="rounded-md bg-surface-container/60 border border-outline-variant/70 p-4 flex flex-col gap-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-semibold text-on-surface">
+                            Member #{index + 1}
+                          </span>
+                          {canRemoveMember && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveMember(index)}
+                              className="inline-flex items-center gap-1 text-xs font-label text-error hover:opacity-80 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Remove</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <input
+                            type="text"
+                            required
+                            aria-label={`Member ${index + 1} full name`}
+                            value={member.name}
+                            onChange={(e) =>
+                              handleMemberChange(index, 'name', e.target.value)
+                            }
+                            placeholder="Full Name"
+                            className={inputClass}
+                          />
+                          <input
+                            type="email"
+                            required
+                            aria-label={`Member ${index + 1} email`}
+                            value={member.email}
+                            onChange={(e) =>
+                              handleMemberChange(index, 'email', e.target.value)
+                            }
+                            placeholder="Email Address"
+                            className={inputClass}
+                          />
+                          <input
+                            type="tel"
+                            required
+                            aria-label={`Member ${index + 1} phone`}
+                            value={member.phone}
+                            onChange={(e) =>
+                              handleMemberChange(index, 'phone', e.target.value)
+                            }
+                            placeholder="Phone Number (10 digits)"
+                            className={inputClass}
+                          />
+                          <input
+                            type="text"
+                            required
+                            aria-label={`Member ${index + 1} college name`}
+                            value={member.collegeName}
+                            onChange={(e) =>
+                              handleMemberChange(index, 'collegeName', e.target.value)
+                            }
+                            placeholder="College Name"
+                            className={inputClass}
+                          />
+                          <input
+                            type="text"
+                            required
+                            aria-label={`Member ${index + 1} branch`}
+                            value={member.branch}
+                            onChange={(e) =>
+                              handleMemberChange(index, 'branch', e.target.value)
+                            }
+                            placeholder="Branch (e.g. EXTC, BSc IT)"
+                            className={inputClass}
+                          />
+                          <input
+                            type="text"
+                            required
+                            aria-label={`Member ${index + 1} year`}
+                            value={member.year}
+                            onChange={(e) =>
+                              handleMemberChange(index, 'year', e.target.value)
+                            }
+                            placeholder="Year (e.g. Second Year)"
+                            className={inputClass}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-md bg-error-container/40 border border-error/60 px-3.5 py-2.5 text-xs text-on-error-container"
+              >
+                {formError}
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-outline-variant/60">
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[44px] px-4 py-2 rounded-md bg-surface-container border border-outline-variant font-label text-sm text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className={`min-h-[44px] px-6 py-2.5 rounded-md font-label text-sm font-semibold inline-flex items-center justify-center gap-2 transition-transform duration-150 hover:scale-[1.02] active:scale-95 disabled:opacity-60 cursor-pointer whitespace-nowrap ${styles.primaryBtn}`}
+              >
+                <span>
+                  {submitting
+                    ? 'Submitting...'
+                    : `Complete Registration (${formatFee(event.registrationFee)})`}
+                </span>
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

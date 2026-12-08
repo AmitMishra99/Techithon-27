@@ -27,15 +27,23 @@ export interface SubEventItem {
   teamSize: string;
 }
 
+export type EventRegistrationType = 'individual' | 'team';
+
 export interface EventCategoryItem {
   id: string;
-  category: Exclude<EventFilterCategory, 'all'>;
-  sectorLabel: string;
+  _id: string;
+  slug?: string;
+  filterGroup: Exclude<EventFilterCategory, 'all'>;
+  category: string;
   title: string;
   icon: string;
   description: string;
-  statsLabel: string;
-  registerUrl: string;
+  registrationType: EventRegistrationType;
+  minTeamSize: number;
+  maxTeamSize: number;
+  registrationFee: number;
+  isActive: boolean;
+  registrationDeadline: string;
   accent: AccentTone;
   rotateDirection: 'cw' | 'ccw';
   venue: string;
@@ -197,141 +205,6 @@ export const ABOUT_PAIRS: AboutPairItem[] = [
     imagePosition: 'object-center',
     accent: 'primary',
     mediaFirst: true,
-  },
-];
-
-export const EVENT_CATEGORIES: EventCategoryItem[] = [
-  {
-    id: 'robo-combat',
-    category: 'hardware',
-    sectorLabel: 'SECTOR: HARDWARE',
-    title: 'Robo Combat',
-    icon: 'precision_manufacturing',
-    description:
-      'Full-contact Robowars in the polycarbonate cage, PID line followers, and autonomous drone runs.',
-    statsLabel: '8 EVENTS · ₹1.4L POOL',
-    registerUrl: 'https://forms.gle/techithon27-robotics',
-    accent: 'primary',
-    rotateDirection: 'cw',
-    venue: 'Polycarbonate Cage, ACE Courtyard',
-    prizePool: '₹1,40,000',
-    scheduleSlot: 'Day 1 Qualifiers & Day 3 Finale (Mar 18–20)',
-    eligibility: 'UG / PG College Teams (Valid College ID)',
-    subEvents: [
-      { name: 'Robowars Heavyweight (15kg & 30kg)', format: '3-min Knockout Bouts', teamSize: '2–5 Engineers' },
-      { name: 'Autonomous Drone Prix', format: 'Timed FPV Obstacle Course', teamSize: '2–4 Engineers' },
-      { name: 'Hyperion Line Follower', format: 'PID High-Speed Track', teamSize: '1–3 Engineers' },
-    ],
-  },
-  {
-    id: 'ai-code',
-    category: 'software',
-    sectorLabel: 'SECTOR: SOFTWARE',
-    title: 'AI & Code',
-    icon: 'terminal',
-    description:
-      '24-hour flagship Hackithon, algorithmic speed-coding sprints, and applied generative AI model optimization challenges.',
-    statsLabel: '10 EVENTS · ₹1.5L POOL',
-    registerUrl: 'https://forms.gle/techithon27-ai-code',
-    accent: 'secondary',
-    rotateDirection: 'ccw',
-    venue: 'AI Compute Lab & Block B Floors 3–4',
-    prizePool: '₹1,50,000',
-    scheduleSlot: 'Day 1–2 Continuous Sprint (Mar 18–19)',
-    eligibility: 'All Engineering & CS/IT Students',
-    subEvents: [
-      { name: 'Hackithon 24H Flagship', format: '24-Hour Build + Live Pitch', teamSize: '2–4 Developers' },
-      { name: 'Code Combat ICPC Sprint', format: '90-Min Algorithmic Ladder', teamSize: '1–2 Developers' },
-      { name: 'Edge LLM Quantization Challenge', format: 'Latency vs Accuracy Eval', teamSize: '1–3 Developers' },
-    ],
-  },
-  {
-    id: 'cyber-ctf',
-    category: 'software',
-    sectorLabel: 'SECTOR: SECURITY',
-    title: 'Cyber & CTF',
-    icon: 'shield_lock',
-    description:
-      'Jeopardy-style Capture The Flag, binary reverse engineering, packet forensics, and live red-team defense simulations.',
-    statsLabel: '6 EVENTS · ₹60K POOL',
-    registerUrl: 'https://forms.gle/techithon27-cybersec',
-    accent: 'tertiary',
-    rotateDirection: 'cw',
-    venue: 'Network Security Lab, Block A',
-    prizePool: '₹60,000',
-    scheduleSlot: 'Day 2 Live Arena (Mar 19 · 10:00–19:00)',
-    eligibility: 'Solo & Squad Security Researchers',
-    subEvents: [
-      { name: 'ZeroDay Jeopardy CTF', format: '6-Hour Pwn / Crypto / Web', teamSize: '1–4 Researchers' },
-      { name: 'Red-Team SOC Defense', format: 'Live Attack-Defense Subnet', teamSize: '2–3 Researchers' },
-      { name: 'PCAP Forensics Sprint', format: 'Incident Triage Timed Lab', teamSize: '1–2 Researchers' },
-    ],
-  },
-  {
-    id: 'esports-xr',
-    category: 'arena',
-    sectorLabel: 'SECTOR: ARENA',
-    title: 'Esports & XR',
-    icon: 'sports_esports',
-    description:
-      'High-refresh LAN tournaments, spatial VR flight simulators, and telemetry-driven sim-racing time trials.',
-    statsLabel: '7 EVENTS · ₹50K POOL',
-    registerUrl: 'https://forms.gle/techithon27-esports',
-    accent: 'secondary',
-    rotateDirection: 'ccw',
-    venue: 'ACE Main Auditorium & XR Pod',
-    prizePool: '₹50,000',
-    scheduleSlot: 'Day 2 Semis & Day 3 Finals (Mar 19–20)',
-    eligibility: 'Inter-Collegiate Players & XR Builders',
-    subEvents: [
-      { name: 'Valorant LAN Championship', format: 'Double-Elimination 5v5', teamSize: '5 Players' },
-      { name: 'Telemetry Sim-Racing Cup', format: 'Direct-Drive Rig Time Trial', teamSize: 'Solo' },
-      { name: 'Spatial XR Drone Arena', format: 'VR Headset Flight Circuit', teamSize: 'Solo / Duo' },
-    ],
-  },
-  {
-    id: 'iot-hardware',
-    category: 'hardware',
-    sectorLabel: 'SECTOR: EMBEDDED',
-    title: 'IoT & Hardware',
-    icon: 'memory',
-    description:
-      'Rapid PCB layout sprints, edge-AI sensor networks, and smart urban infrastructure hardware prototyping.',
-    statsLabel: '6 EVENTS · ₹50K POOL',
-    registerUrl: 'https://forms.gle/techithon27-iot-forge',
-    accent: 'primary',
-    rotateDirection: 'cw',
-    venue: 'Electronics & Embedded Systems Bay',
-    prizePool: '₹50,000',
-    scheduleSlot: 'Day 2 Build & Day 3 Expo (Mar 19–20)',
-    eligibility: 'Hardware & Embedded Student Teams',
-    subEvents: [
-      { name: 'KiCad 4-Hour PCB Forge', format: 'Schematic-to-Gerber Sprint', teamSize: '1–2 Engineers' },
-      { name: 'Smart Grid Sensor Expo', format: 'Working Prototype Jury Eval', teamSize: '2–4 Engineers' },
-      { name: 'FPGA Timing Closure Duel', format: 'Verilog Synthesis Challenge', teamSize: '1–2 Engineers' },
-    ],
-  },
-  {
-    id: 'tech-keynotes',
-    category: 'arena',
-    sectorLabel: 'SECTOR: SUMMIT',
-    title: 'Tech Keynotes',
-    icon: 'rocket_launch',
-    description:
-      'Hands-on WebGL shader labs, quantum computing primers, and founder fireside briefings at the ACE Auditorium.',
-    statsLabel: '5 SESSIONS · OPEN PASS',
-    registerUrl: 'https://forms.gle/techithon27-workshops',
-    accent: 'tertiary',
-    rotateDirection: 'ccw',
-    venue: 'ACE Auditorium & Seminar Hall 1',
-    prizePool: 'Certified Pass',
-    scheduleSlot: 'Day 1–3 Scheduled Sessions (Mar 18–20)',
-    eligibility: 'Open to All Registered Students',
-    subEvents: [
-      { name: 'Real-Time WebGL & GLSL Shaders', format: '90-Min Hands-On Workshop', teamSize: 'Individual' },
-      { name: 'Quantum Circuits in Qiskit', format: 'Lab Briefing & Simulation', teamSize: 'Individual' },
-      { name: 'Mumbai Deep-Tech Founders Panel', format: 'Keynote & Live Q&A', teamSize: 'Open Pass' },
-    ],
   },
 ];
 

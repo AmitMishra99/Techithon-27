@@ -3,6 +3,7 @@ import { AboutSection } from './components/AboutSection';
 import { CyberCursor } from './components/CyberCursor';
 import { CyberScene } from './components/CyberScene';
 import { EventDetailsModal } from './components/EventDetailsModal';
+import { EventRegistrationModal } from './components/EventRegistrationModal';
 import { EventsSection } from './components/EventsSection';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
@@ -15,6 +16,7 @@ import { type EventCategoryItem } from './data/festivalData';
 export default function App() {
   const [showLoader, setShowLoader] = useState(true);
   const [selectedTrack, setSelectedTrack] = useState<EventCategoryItem | null>(null);
+  const [registerEvent, setRegisterEvent] = useState<EventCategoryItem | null>(null);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
 
   useEffect(() => {
@@ -31,6 +33,15 @@ export default function App() {
 
   const handleCloseDetails = useCallback(() => {
     setSelectedTrack(null);
+  }, []);
+
+  const handleOpenRegistration = useCallback((event: EventCategoryItem) => {
+    setSelectedTrack(null);
+    setRegisterEvent(event);
+  }, []);
+
+  const handleCloseRegistration = useCallback(() => {
+    setRegisterEvent(null);
   }, []);
 
   return (
@@ -67,7 +78,10 @@ export default function App() {
         <main className="flex-1">
           <HeroSection />
           <AboutSection />
-          <EventsSection onSelectTrack={setSelectedTrack} />
+          <EventsSection
+            onSelectTrack={setSelectedTrack}
+            onRegisterEvent={handleOpenRegistration}
+          />
           <ScheduleSection />
           <SponsorsSection />
         </main>
@@ -75,7 +89,15 @@ export default function App() {
         <Footer />
       </div>
 
-      <EventDetailsModal selectedTrack={selectedTrack} onClose={handleCloseDetails} />
+      <EventDetailsModal
+        selectedTrack={selectedTrack}
+        onClose={handleCloseDetails}
+        onRegister={handleOpenRegistration}
+      />
+      <EventRegistrationModal
+        event={registerEvent}
+        onClose={handleCloseRegistration}
+      />
     </>
   );
 }

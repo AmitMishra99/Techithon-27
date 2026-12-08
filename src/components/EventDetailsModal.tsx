@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { type AccentTone, type EventCategoryItem } from '../data/festivalData';
+import { mapBackendEventToItem, type BackendEventDoc } from './EventsSection';
 
 interface EventDetailsModalProps {
   selectedTrack: EventCategoryItem | null;
   onClose: () => void;
+  onRegister: (event: EventCategoryItem) => void;
 }
 
 const MODAL_ACCENT_STYLES: Record<
@@ -34,7 +36,45 @@ const MODAL_ACCENT_STYLES: Record<
   },
 };
 
-export function EventDetailsModal({ selectedTrack, onClose }: EventDetailsModalProps) {
+export function EventDetailsModal({
+  selectedTrack,
+  onClose,
+  onRegister,
+}: EventDetailsModalProps) {
+  const [liveTrack, setLiveTrack] = useState<EventCategoryItem | null>(selectedTrack);
+
+  useEffect(() => {
+    setLiveTrack(selectedTrack);
+    if (!selectedTrack?._id) return;
+
+    const controller = new AbortController();
+    const apiBaseUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || '';
+
+    fetch(`${apiBaseUrl}/api/events/${selectedTrack._id}`, {
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) return null;
+        return (await res.json()) as {
+          success?: boolean;
+          offline?: boolean;
+          event?: BackendEventDoc;
+        };
+      })
+      .then((payload) => {
+        if (!payload || payload.offline || !payload.success || !payload.event) {
+          return;
+        }
+        setLiveTrack(mapBackendEventToItem(payload.event));
+      })
+      .catch(() => {
+        // Retain the already-fetched event summary if background refresh aborts
+      });
+
+    return () => controller.abort();
+  }, [selectedTrack]);
+
   useEffect(() => {
     if (!selectedTrack) return;
     const prevOverflow = document.body.style.overflow;
@@ -50,9 +90,12 @@ export function EventDetailsModal({ selectedTrack, onClose }: EventDetailsModalP
     };
   }, [selectedTrack, onClose]);
 
-  if (!selectedTrack) return null;
+  const activeEvent = liveTrack ?? selectedTrack;
+  if (!activeEvent) return null;
 
-  const styles = MODAL_ACCENT_STYLES[selectedTrack.accent];
+  const styles = MODAL_ACCENT_STYLES[activeEvent.accent];
+  const deadlinePassed =
+    new Date().getTime() > new Date(activeEvent.registrationDeadline).getTime();
 
   return (
     <div
@@ -71,13 +114,13 @@ export function EventDetailsModal({ selectedTrack, onClose }: EventDetailsModalP
         <div className="flex items-start justify-between gap-gutter-md">
           <div className="flex flex-col gap-1 min-w-0">
             <span className={`font-mono text-label-sm ${styles.label}`}>
-              {selectedTrack.sectorLabel}
+              {activeEvent.category}
             </span>
             <h2
               id="event-details-title"
               className="font-headline text-headline-md text-on-surface"
             >
-              {selectedTrack.title}
+              {activeEvent.title}
             </h2>
           </div>
 
@@ -86,7 +129,7 @@ export function EventDetailsModal({ selectedTrack, onClose }: EventDetailsModalP
             type="button"
             onClick={onClose}
             aria-label="Close event details"
-            className="inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-full bg-surface-container border border-outline-variant text-on-surface hover:border-primary hover:text-primary transition-colors"
+            className="inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-full bg-surface-container border border-outline-variant text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer"
           >
             <span className="material-symbols-outlined" aria-hidden="true">
               close
@@ -95,64 +138,88 @@ export function EventDetailsModal({ selectedTrack, onClose }: EventDetailsModalP
         </div>
 
         <p className="font-body text-body-md text-on-surface-variant text-pretty leading-relaxed">
-          {selectedTrack.description}
+          {activeEvent.description}
         </p>
 
         {/* Core Event Specifications */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-md bg-surface-container p-gutter-md border border-outline-variant">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-md bg-surface-container p-gutter-md border border-outline-variant tabular-nums">
+          <div className="flex flex-col gap-gutter-xs">
+            <span className="font-mono text-label-sm text-on-surface-variant">FORMAT &amp; TEAM SIZE</span>
+            <span className="font-mono text-sm text-on-surface font-semibold">
+              {activeEvent.registrationType === 'individual'
+                ? 'Individual (1 Participant)'
+                : `Team (${activeEvent.minTeamSize}–${activeEvent.maxTeamSize} Members)`}
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-gutter-xs">
+            <span className="font-mono text-label-sm text-on-surface-variant">REGISTRATION FEE</span>
+            <span className={`font-mono text-title-lg ${styles.label}`}>
+              {activeEvent.registrationFee === 0
+                ? 'Free'
+                : `₹${activeEvent.registrationFee.toLocaleString('en-IN')}`}
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-gutter-xs">
+            <span className="font-mono text-label-sm text-on-surface-variant">DEADLINE</span>
+            <span className="font-body text-sm text-on-surface">
+              {new Date(activeEvent.registrationDeadline).toLocaleDateString('en-IN', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+              })}
+            </span>
+          </div>
+
           <div className="flex flex-col gap-gutter-xs">
             <span className="font-mono text-label-sm text-on-surface-variant">PRIZE POOL</span>
-            <span className={`font-mono text-title-lg tabular-nums ${styles.label}`}>
-              {selectedTrack.prizePool}
+            <span className="font-body text-sm text-on-surface font-semibold">
+              {activeEvent.prizePool}
             </span>
           </div>
 
           <div className="flex flex-col gap-gutter-xs">
             <span className="font-mono text-label-sm text-on-surface-variant">VENUE</span>
-            <span className="font-body text-body-md text-on-surface">
-              {selectedTrack.venue}
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-gutter-xs">
-            <span className="font-mono text-label-sm text-on-surface-variant">SCHEDULE WINDOW</span>
             <span className="font-body text-sm text-on-surface">
-              {selectedTrack.scheduleSlot}
+              {activeEvent.venue}
             </span>
           </div>
 
           <div className="flex flex-col gap-gutter-xs">
             <span className="font-mono text-label-sm text-on-surface-variant">ELIGIBILITY</span>
             <span className="font-body text-sm text-on-surface">
-              {selectedTrack.eligibility}
+              {activeEvent.eligibility}
             </span>
           </div>
         </div>
 
         {/* Sub-Events & Format Breakdown */}
-        <div className="flex flex-col gap-gutter-sm">
-          <span className="font-mono text-label-sm text-on-surface-variant">
-            INCLUDED COMPETITIONS &amp; FORMATS
-          </span>
-          <div className="flex flex-col divide-y divide-outline-variant rounded-md bg-surface-container border border-outline-variant">
-            {selectedTrack.subEvents.map((sub) => (
-              <div
-                key={sub.name}
-                className="p-gutter-md flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-xs"
-              >
-                <div className="flex flex-col gap-0.5">
-                  <span className="font-label text-label-lg text-on-surface">{sub.name}</span>
-                  <span className="font-body text-sm text-on-surface-variant">
-                    {sub.format}
+        {activeEvent.subEvents.length > 0 && (
+          <div className="flex flex-col gap-gutter-sm">
+            <span className="font-mono text-label-sm text-on-surface-variant">
+              INCLUDED COMPETITIONS &amp; FORMATS
+            </span>
+            <div className="flex flex-col divide-y divide-outline-variant rounded-md bg-surface-container border border-outline-variant">
+              {activeEvent.subEvents.map((sub) => (
+                <div
+                  key={sub.name}
+                  className="p-gutter-md flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-xs"
+                >
+                  <div className="flex flex-col gap-0.5">
+                    <span className="font-label text-label-lg text-on-surface">{sub.name}</span>
+                    <span className="font-body text-sm text-on-surface-variant">
+                      {sub.format}
+                    </span>
+                  </div>
+                  <span className={`font-mono text-label-sm shrink-0 ${styles.label}`}>
+                    {sub.teamSize}
                   </span>
                 </div>
-                <span className={`font-mono text-label-sm shrink-0 ${styles.label}`}>
-                  {sub.teamSize}
-                </span>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Modal Footer Actions */}
         <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-gutter-xs border-t border-outline-variant/60">
@@ -164,17 +231,19 @@ export function EventDetailsModal({ selectedTrack, onClose }: EventDetailsModalP
             Back to Events
           </button>
 
-          <a
-            href={selectedTrack.registerUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`min-h-[44px] inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-md font-label text-label-lg hover:scale-[1.02] active:scale-95 transition-transform duration-200 focus-visible:outline focus-visible:outline-2 whitespace-nowrap ${styles.primaryBtn}`}
+          <button
+            type="button"
+            disabled={deadlinePassed}
+            onClick={() => onRegister(activeEvent)}
+            className={`min-h-[44px] inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-md font-label text-label-lg hover:scale-[1.02] active:scale-95 transition-transform duration-200 focus-visible:outline focus-visible:outline-2 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${styles.primaryBtn}`}
           >
-            <span>Register via Google Form</span>
-            <span className="material-symbols-outlined text-base" aria-hidden="true">
-              open_in_new
-            </span>
-          </a>
+            <span>{deadlinePassed ? 'Registration Closed' : 'Register Now'}</span>
+            {!deadlinePassed && (
+              <span className="material-symbols-outlined text-base" aria-hidden="true">
+                arrow_forward
+              </span>
+            )}
+          </button>
         </div>
       </div>
     </div>
