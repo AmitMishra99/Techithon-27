@@ -164,11 +164,16 @@ export function EventDetailsModal({
           <div className="flex flex-col gap-gutter-xs">
             <span className="font-mono text-label-sm text-on-surface-variant">DEADLINE</span>
             <span className="font-body text-sm text-on-surface">
-              {new Date(activeEvent.registrationDeadline).toLocaleDateString('en-IN', {
-                day: 'numeric',
-                month: 'short',
-                year: 'numeric',
-              })}
+              {(() => {
+                const parsed = new Date(activeEvent.registrationDeadline);
+                return Number.isNaN(parsed.getTime())
+                  ? 'TBA'
+                  : parsed.toLocaleDateString('en-IN', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    });
+              })()}
             </span>
           </div>
 

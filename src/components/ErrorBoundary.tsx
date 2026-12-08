@@ -36,7 +36,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               Unable to load this section
             </h1>
             <p className="font-body text-sm text-on-surface-variant break-words">
-              {this.state.message}
+              Something went wrong while loading this page. Please reload and try again.
             </p>
             <button
               type="button"

@@ -38,7 +38,7 @@ function localBackendProxyPlugin(): Plugin {
               JSON.stringify({
                 success: false,
                 offline: true,
-                message: 'Backend server is not running on port 5000.',
+                message: 'Service is temporarily unavailable.',
               }),
             );
           }

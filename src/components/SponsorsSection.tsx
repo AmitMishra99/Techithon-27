@@ -75,7 +75,7 @@ function SponsorCard({ sponsor }: { sponsor: SponsorItem }) {
         className={`absolute inset-x-0 top-0 h-0.5 ${styles.topBar} opacity-45 group-hover:opacity-100 transition-opacity duration-300`}
       />
 
-      {/* High-contrast crisp logo stage rendering Cloudinary-hosted brand logo */}
+      {/* High-contrast crisp logo stage preserving authentic brand colors */}
       <div className="w-full h-24 sm:h-28 rounded-md bg-white px-4 py-3 flex items-center justify-center overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
         {!imgFailed && sponsor.imageUrl ? (
           <img
@@ -121,7 +121,7 @@ export function SponsorsSection() {
       const contentType = response.headers.get('content-type') || '';
 
       if (!contentType.includes('application/json')) {
-        throw new Error('Unexpected response from sponsors API.');
+        throw new Error('Unable to load sponsors right now.');
       }
 
       const payload = (await response.json()) as {
@@ -132,13 +132,11 @@ export function SponsorsSection() {
       };
 
       if (payload.offline) {
-        throw new Error(
-          'Unable to connect to the backend sponsors API. Start the backend server with MongoDB and Cloudinary configured to load sponsors.',
-        );
+        throw new Error('Partner details are temporarily unavailable. Please try again shortly.');
       }
 
       if (!response.ok || !payload.success || !Array.isArray(payload.sponsors)) {
-        throw new Error(payload.message || 'Failed to load sponsors from MongoDB.');
+        throw new Error(payload.message || 'Unable to load sponsors right now.');
       }
 
       const mapped = payload.sponsors
@@ -154,7 +152,7 @@ export function SponsorsSection() {
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : 'Unable to load sponsors from MongoDB right now.',
+          : 'Unable to load sponsors right now.',
       );
     } finally {
       if (!signal?.aborted) {
@@ -194,7 +192,7 @@ export function SponsorsSection() {
         {loading ? (
           <div
             aria-busy="true"
-            aria-label="Loading sponsors from database"
+            aria-label="Loading sponsors"
             className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-5 gap-3.5 sm:gap-4"
           >
             {Array.from({ length: 10 }).map((_, idx) => (
@@ -223,7 +221,7 @@ export function SponsorsSection() {
             </span>
             <div className="flex flex-col gap-1.5 max-w-lg">
               <h3 className="font-headline text-base sm:text-lg font-bold text-on-surface">
-                Database Sponsors Unavailable
+                Sponsors Unavailable
               </h3>
               <p className="font-body text-sm text-on-surface-variant leading-relaxed">
                 {errorMessage}
@@ -250,11 +248,10 @@ export function SponsorsSection() {
             </span>
             <div className="flex flex-col gap-1.5 max-w-lg">
               <h3 className="font-headline text-base sm:text-lg font-bold text-on-surface">
-                No Active Sponsors Found
+                No Active Sponsors Yet
               </h3>
               <p className="font-body text-sm text-on-surface-variant leading-relaxed">
-                Configure Cloudinary credentials in your backend environment and run the sponsor
-                seed script to upload partner logos and publish them here.
+                Official festival partners will be announced here soon. Check back shortly.
               </p>
             </div>
             <button

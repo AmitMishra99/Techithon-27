@@ -56,7 +56,7 @@ export const createSponsor = async (req, res) => {
     if (!isCloudinaryConfigured()) {
       return res.status(503).json({
         success: false,
-        message: "Cloudinary is not configured on the server",
+        message: "Media storage service is temporarily unavailable",
       });
     }
 

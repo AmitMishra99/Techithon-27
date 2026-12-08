@@ -55,7 +55,7 @@ export function handleFirestoreError(
 
 export function formatFirebaseAuthError(error: unknown): string | null {
   if (error instanceof Error && error.message === 'FIREBASE_NOT_CONFIGURED') {
-    return 'Authentication environment variables are not configured.';
+    return 'Sign-in is temporarily unavailable. Please try again later.';
   }
   if (typeof error === 'object' && error !== null && 'code' in error) {
     const code = String((error as { code: unknown }).code);

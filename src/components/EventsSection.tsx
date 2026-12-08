@@ -200,7 +200,7 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
       const contentType = response.headers.get('content-type') || '';
 
       if (!contentType.includes('application/json')) {
-        throw new Error('Unexpected response from events API.');
+        throw new Error('Unable to load competitions right now.');
       }
 
       const payload = (await response.json()) as {
@@ -211,13 +211,11 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
       };
 
       if (payload.offline) {
-        throw new Error(
-          'Unable to connect to the backend events API. Start the backend server with MongoDB connected to load events.',
-        );
+        throw new Error('Competitions are temporarily unavailable. Please try again shortly.');
       }
 
       if (!response.ok || !payload.success || !Array.isArray(payload.events)) {
-        throw new Error(payload.message || 'Failed to load events from MongoDB.');
+        throw new Error(payload.message || 'Unable to load competitions right now.');
       }
 
       const mapped = payload.events.map((doc, idx) => mapBackendEventToItem(doc, idx));
@@ -230,7 +228,7 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : 'Unable to load events from MongoDB right now.',
+          : 'Unable to load competitions right now.',
       );
     } finally {
       if (!signal?.aborted) {
@@ -298,7 +296,7 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
         <div
           id="events-grid"
           aria-busy="true"
-          aria-label="Loading events from database"
+          aria-label="Loading competitions"
           className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 items-stretch gap-5 sm:gap-gutter-lg"
         >
           {Array.from({ length: 6 }).map((_, idx) => (
@@ -346,7 +344,7 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
           </span>
           <div className="flex flex-col gap-1.5 max-w-lg">
             <h3 className="font-headline text-lg sm:text-xl font-bold text-on-surface">
-              Database Events Unavailable
+              Competitions Unavailable
             </h3>
             <p className="font-body text-sm text-on-surface-variant leading-relaxed">
               {errorMessage}
@@ -379,8 +377,7 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
               No Active Events Found
             </h3>
             <p className="font-body text-sm text-on-surface-variant leading-relaxed">
-              The MongoDB events collection returned zero active competitions. Seed or publish
-              events in MongoDB to display them here.
+              No active competitions are open right now. Please check back soon.
             </p>
           </div>
           <button

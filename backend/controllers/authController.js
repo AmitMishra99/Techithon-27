@@ -18,7 +18,7 @@ export const syncUser = async (req, res) => {
     if (!verifiedUser?.uid || !verifiedUser?.email) {
       return res.status(400).json({
         success: false,
-        message: "Verified Firebase account must include a uid and email",
+        message: "Verified account must include a valid user ID and email",
       });
     }
 

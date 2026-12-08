@@ -52,7 +52,7 @@ async function syncUserToBackend(firebaseUser: User): Promise<BackendUser | null
   const contentType = response.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     if (!response.ok) {
-      throw new Error(`Backend sync unavailable (HTTP ${response.status})`);
+      throw new Error(`Profile sync unavailable (HTTP ${response.status})`);
     }
     return null;
   }
@@ -69,7 +69,7 @@ async function syncUserToBackend(firebaseUser: User): Promise<BackendUser | null
   }
 
   if (!response.ok || !data.success) {
-    throw new Error(data.message || `Backend sync failed (HTTP ${response.status})`);
+    throw new Error(data.message || `Profile sync failed (HTTP ${response.status})`);
   }
 
   return data.user ?? null;
@@ -107,11 +107,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setBackendUser(syncedUser);
             }
           })
-          .catch((error) => {
-            console.warn(
-              'Backend MongoDB user sync skipped:',
-              error instanceof Error ? error.message : error,
-            );
+          .catch(() => {
+            // Silently ignore transient profile sync failures
           });
       }
     });

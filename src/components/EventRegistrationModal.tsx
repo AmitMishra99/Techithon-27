@@ -103,6 +103,7 @@ export function EventRegistrationModal({
 
   useEffect(() => {
     if (!event) return;
+    clearError();
     setTeamName('');
     setLeaderName(user?.displayName?.trim() || user?.email?.split('@')[0] || '');
     setLeaderPhone('');
@@ -113,7 +114,7 @@ export function EventRegistrationModal({
     setFormError(null);
     setSubmitting(false);
     setConfirmation(null);
-  }, [event?.id, user?.uid]);
+  }, [event?.id, user?.uid, clearError]);
 
   useEffect(() => {
     if (!event) return;
@@ -263,7 +264,7 @@ export function EventRegistrationModal({
     try {
       const targetEventId = event._id || event.id;
       if (!OBJECT_ID_REGEX.test(targetEventId)) {
-        setFormError('Invalid event identifier from MongoDB. Please refresh the events list.');
+        setFormError('This event is temporarily unavailable. Please refresh and try again.');
         return;
       }
 
@@ -282,6 +283,12 @@ export function EventRegistrationModal({
         }),
       });
 
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setFormError('Registration service is temporarily unavailable. Please try again shortly.');
+        return;
+      }
+
       const payload = (await response.json()) as {
         success?: boolean;
         offline?: boolean;
@@ -296,13 +303,13 @@ export function EventRegistrationModal({
 
       if (payload.offline) {
         setFormError(
-          'Backend server is offline. Please ensure the Express + MongoDB backend is running to complete registration.',
+          'Registration service is temporarily unavailable. Please try again in a moment.',
         );
         return;
       }
 
       if (!response.ok || !payload.success || !payload.registration) {
-        setFormError(payload.message || 'Registration failed. Please try again.');
+        setFormError(payload.message || 'Registration could not be completed. Please try again.');
         return;
       }
 
@@ -313,12 +320,8 @@ export function EventRegistrationModal({
         teamSize: payload.registration.teamSize,
         registrationStatus: payload.registration.registrationStatus,
       });
-    } catch (error) {
-      setFormError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to submit registration right now. Please try again.',
-      );
+    } catch {
+      setFormError('Unable to complete registration right now. Please check your connection and try again.');
     } finally {
       setSubmitting(false);
     }
@@ -435,10 +438,10 @@ export function EventRegistrationModal({
               />
               <div className="flex flex-col gap-1">
                 <h3 className="font-headline text-lg text-on-surface">
-                  Registration Submitted
+                  Registration Confirmed
                 </h3>
                 <p className="font-body text-sm text-on-surface-variant leading-relaxed">
-                  Your registration has been verified and saved in MongoDB.
+                  Your registration has been verified and saved.
                 </p>
               </div>
             </div>
