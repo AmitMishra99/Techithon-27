@@ -1,21 +1,20 @@
-🚀 TECHITHON'27
+# TECHITHON'27
 
-Official Technical Festival Website | Atharva University
+Official Technical Festival Website & Registration Platform | Atharva College of Engineering
 
-TECHITHON'27 is a modern, interactive website developed for Atharva University's technical festival. It provides students with a platform to explore technical events, discover activities, authenticate their accounts, and complete event registrations.
+## Project Structure
 
-🌐 Live Website: https://techithon-27.ai.studio/
+- `frontend/` — React, Vite, TypeScript, and Tailwind CSS web application (UI, Google Sign-In, event discovery, and team/individual registration forms).
+- `backend/` — Express.js, MongoDB Atlas, Firebase Admin, Cloudinary, and Nodemailer API server (event & sponsor APIs, registration validation, and automated confirmation receipt emails).
 
-✨ Features
+## Features
 
-Modern UI/UX: Futuristic design with animations, parallax effects, and interactive elements.
+- **Modern Cybernetic UI**: Interactive 3D backdrop, scroll-driven festival timeline, responsive layout, and accessible cursor & loading states.
+- **Google Authentication**: Student sign-in and verified account synchronization.
+- **Live Events & Sponsors**: Dynamic competition tracks and official sponsor showcase backed by database APIs and Cloudinary-hosted partner logos.
+- **Individual & Team Registration**: Dynamic team member validation and automated HTML confirmation receipts sent to the team leader and all team members.
 
-Firebase Authentication: Secure student sign-in using Google Authentication.
+## Local Setup
 
-Event Discovery: Explore different technical events and activities.
-
-Student Registration: Register and manage student participation.
-
-Online Payments: Razorpay integration for secure event payments.
-
-Responsive Design: Optimized for desktop, tablet, and mobile devices.
+1. **Frontend**: Copy `frontend/.env.example` to `frontend/.env`, fill in your public client keys, and run `npm run dev` from the repository root (or inside `frontend/`).
+2. **Backend**: Copy `backend/.env.example` to `backend/.env`, add your MongoDB, Firebase Admin, Cloudinary, and SMTP credentials, install dependencies (`cd backend && npm install`), and run `npm run dev`.

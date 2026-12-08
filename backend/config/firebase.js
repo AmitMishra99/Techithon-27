@@ -30,5 +30,3 @@ export function getFirebaseAuth() {
 
   return getAuth(app);
 }
-
-export const firebaseAuth = getFirebaseAuth();

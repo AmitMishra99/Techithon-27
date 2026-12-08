@@ -5,19 +5,9 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-  type Timestamp,
 } from 'firebase/firestore';
 import { db } from './config';
 import { handleFirestoreError, OperationType } from './errors';
-
-export interface StudentProfile {
-  uid: string;
-  displayName: string;
-  email: string;
-  photoURL?: string;
-  createdAt: Timestamp;
-  lastLoginAt: Timestamp;
-}
 
 function isFirestoreUnavailable(error: unknown): boolean {
   const code =
