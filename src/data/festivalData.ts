@@ -65,10 +65,14 @@ export interface TimelineDay {
 
 export interface SponsorItem {
   id: string;
-  name: string;
-  role: string;
-  logoSrc: string;
+  _id: string;
+  slug?: string;
+  companyName: string;
+  partnerType: string;
+  imageUrl: string;
   accent: AccentTone;
+  displayOrder: number;
+  isActive: boolean;
 }
 
 export interface OverviewPillarItem {
@@ -253,75 +257,4 @@ export const TIMELINE_DAYS: TimelineDay[] = [
   },
 ];
 
-export const SPONSORS: SponsorItem[] = [
-  {
-    id: 'tcs',
-    name: 'TCS',
-    role: 'TITLE ENTERPRISE PARTNER',
-    logoSrc: '/assets/sponsors/tcs.png',
-    accent: 'primary',
-  },
-  {
-    id: 'infosys',
-    name: 'Infosys',
-    role: 'DIGITAL INNOVATION PARTNER',
-    logoSrc: '/assets/sponsors/infosys.png',
-    accent: 'tertiary',
-  },
-  {
-    id: 'hcl',
-    name: 'HCLTech',
-    role: 'ENGINEERING TRACK PARTNER',
-    logoSrc: '/assets/sponsors/hcl.png',
-    accent: 'primary',
-  },
-  {
-    id: 'wipro',
-    name: 'Wipro',
-    role: 'CLOUD & AI PARTNER',
-    logoSrc: '/assets/sponsors/wipro.png',
-    accent: 'secondary',
-  },
-  {
-    id: 'accenture',
-    name: 'Accenture',
-    role: 'TECH CONSULTING PARTNER',
-    logoSrc: '/assets/sponsors/accenture.png',
-    accent: 'secondary',
-  },
-  {
-    id: 'ibm',
-    name: 'IBM',
-    role: 'QUANTUM & AI PARTNER',
-    logoSrc: '/assets/sponsors/ibm.png',
-    accent: 'tertiary',
-  },
-  {
-    id: 'capgemini',
-    name: 'Capgemini',
-    role: 'SOFTWARE SPRINT PARTNER',
-    logoSrc: '/assets/sponsors/capgemini.png',
-    accent: 'primary',
-  },
-  {
-    id: 'cognizant',
-    name: 'Cognizant',
-    role: 'PLATFORM ENGINEERING',
-    logoSrc: '/assets/sponsors/cognizant.png',
-    accent: 'tertiary',
-  },
-  {
-    id: 'tech-mahindra',
-    name: 'Tech Mahindra',
-    role: 'CONNECTIVITY & IOT PARTNER',
-    logoSrc: '/assets/sponsors/tech_mahindra.png',
-    accent: 'secondary',
-  },
-  {
-    id: 'deloitte',
-    name: 'Deloitte',
-    role: 'STRATEGY & CYBER PARTNER',
-    logoSrc: '/assets/sponsors/deloitte.png',
-    accent: 'primary',
-  },
-];
+

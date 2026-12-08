@@ -2,9 +2,11 @@ import "dotenv/config";
 import express from "express";
 import { connectDB } from "./config/db.js";
 import { seedEventsIfEmpty } from "./data/eventsSeed.js";
+import { seedSponsorsIfEmpty } from "./data/sponsorsSeed.js";
 import authRoutes from "./routes/authRoutes.js";
 import eventRoutes from "./routes/eventRoutes.js";
 import registrationRoutes from "./routes/registrationRoutes.js";
+import sponsorRoutes from "./routes/sponsorRoutes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -47,10 +49,12 @@ app.get("/api/health", (req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/events", eventRoutes);
 app.use("/api/registrations", registrationRoutes);
+app.use("/api/sponsors", sponsorRoutes);
 
 const startServer = async () => {
   await connectDB();
   await seedEventsIfEmpty();
+  await seedSponsorsIfEmpty();
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
   });
