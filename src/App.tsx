@@ -1,0 +1,81 @@
+import { useCallback, useEffect, useState } from 'react';
+import { AboutSection } from './components/AboutSection';
+import { CyberCursor } from './components/CyberCursor';
+import { CyberScene } from './components/CyberScene';
+import { EventDetailsModal } from './components/EventDetailsModal';
+import { EventsSection } from './components/EventsSection';
+import { Footer } from './components/Footer';
+import { HeroSection } from './components/HeroSection';
+import { LaunchLoader } from './components/LaunchLoader';
+import { Navbar } from './components/Navbar';
+import { ScheduleSection } from './components/ScheduleSection';
+import { SponsorsSection } from './components/SponsorsSection';
+import { type EventCategoryItem } from './data/festivalData';
+
+export default function App() {
+  const [showLoader, setShowLoader] = useState(true);
+  const [selectedTrack, setSelectedTrack] = useState<EventCategoryItem | null>(null);
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const handleQuotaExceeded = () => setQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+    return () => {
+      window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+    };
+  }, []);
+
+  const handleLoaderComplete = useCallback(() => {
+    setShowLoader(false);
+  }, []);
+
+  const handleCloseDetails = useCallback(() => {
+    setSelectedTrack(null);
+  }, []);
+
+  return (
+    <>
+      {quotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+      {showLoader && <LaunchLoader onComplete={handleLoaderComplete} />}
+      <CyberCursor />
+      <CyberScene />
+
+      {/* Subtle Cybernetic Grid Overlay */}
+      <div className="fixed inset-0 z-0 pointer-events-none hud-grid-bg opacity-80" aria-hidden="true" />
+
+      {/* Dynamic Top-to-Bottom Vertical Lighting Sweep */}
+      <div className="cyber-light-sweep" aria-hidden="true" />
+
+      <div id="app-root" className="relative z-10 min-h-screen flex flex-col overflow-x-clip">
+        <Navbar />
+
+        <main className="flex-1">
+          <HeroSection />
+          <AboutSection />
+          <EventsSection onSelectTrack={setSelectedTrack} />
+          <ScheduleSection />
+          <SponsorsSection />
+        </main>
+
+        <Footer />
+      </div>
+
+      <EventDetailsModal selectedTrack={selectedTrack} onClose={handleCloseDetails} />
+    </>
+  );
+}
