@@ -1,6 +1,9 @@
 import mongoose from "mongoose";
 import Event from "../models/Event.js";
-import Registration from "../models/Registration.js";
+import Registration, {
+  generateRegistrationNumber,
+} from "../models/Registration.js";
+import { sendRegistrationEmail } from "../utils/sendRegistrationEmail.js";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE_REGEX = /^\+?[0-9]{10,15}$/;
@@ -83,13 +86,24 @@ export const createRegistration = async (req, res) => {
       });
     }
 
-    const teamName = readRequiredString(req.body, "teamName", 120);
-    if (!teamName) {
+    const rawTeamName =
+      typeof req.body.teamName === "string" ? req.body.teamName.trim() : "";
+
+    if (event.registrationType === "team" && !rawTeamName) {
       return res.status(400).json({
         success: false,
-        message: "Team name is required",
+        message: "Team name is required for team registrations",
       });
     }
+
+    if (rawTeamName.length > 120) {
+      return res.status(400).json({
+        success: false,
+        message: "Team name cannot exceed 120 characters",
+      });
+    }
+
+    const teamName = rawTeamName;
 
     const rawLeader = req.body.leader;
     if (!isPlainObject(rawLeader)) {
@@ -233,8 +247,16 @@ export const createRegistration = async (req, res) => {
       });
     }
 
+    const registrationNumber = await generateRegistrationNumber();
+    const registrationFee = Math.max(0, Number(event.registrationFee) || 0);
+    const paymentStatus = registrationFee === 0 ? "not_applicable" : "pending";
+
     const registration = await Registration.create({
+      registrationNumber,
       eventId: event._id,
+      eventName: event.title,
+      eventCategory: event.category,
+      registrationType: event.registrationType,
       teamName,
       leader: {
         userId: uid,
@@ -247,18 +269,47 @@ export const createRegistration = async (req, res) => {
       },
       members: sanitizedMembers,
       teamSize,
+      registrationFee,
+      paymentStatus,
       registrationStatus: "submitted",
+      emailStatus: "pending",
     });
+
+    const emailResult = await sendRegistrationEmail(registration);
+    const emailStatus = emailResult.success ? "sent" : "failed";
+    const emailSentAt = emailResult.success ? new Date() : null;
+
+    try {
+      await Registration.findByIdAndUpdate(registration._id, {
+        $set: {
+          emailStatus,
+          emailSentAt,
+        },
+      });
+    } catch (updateError) {
+      console.error(
+        `Failed to update emailStatus for ${registration.registrationNumber}:`,
+        updateError.message
+      );
+    }
 
     return res.status(201).json({
       success: true,
-      message: "Registration completed successfully",
+      message: emailResult.success
+        ? "Registration completed successfully"
+        : "Registration completed, but confirmation email could not be sent",
       registration: {
         registrationId: registration._id,
+        registrationNumber: registration.registrationNumber,
         eventId: registration.eventId,
+        eventName: registration.eventName,
+        eventCategory: registration.eventCategory,
         teamName: registration.teamName,
         teamSize: registration.teamSize,
+        registrationFee: registration.registrationFee,
+        paymentStatus: registration.paymentStatus,
         registrationStatus: registration.registrationStatus,
+        emailStatus,
       },
     });
   } catch (error) {

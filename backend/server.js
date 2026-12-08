@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import { connectDB } from "./config/db.js";
+import { verifyMailerConnection } from "./config/mailer.js";
 import { seedEventsIfEmpty } from "./data/eventsSeed.js";
 import { seedSponsorsIfEmpty } from "./data/sponsorsSeed.js";
 import authRoutes from "./routes/authRoutes.js";
@@ -55,6 +56,7 @@ const startServer = async () => {
   await connectDB();
   await seedEventsIfEmpty();
   await seedSponsorsIfEmpty();
+  void verifyMailerConnection();
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
   });
