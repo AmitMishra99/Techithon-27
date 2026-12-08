@@ -251,7 +251,7 @@ function CampusMapView() {
                     lastCampusKeyRef.current = null;
                     setLookupNonce((n) => n + 1);
                   }}
-                  className="px-3 py-1.5 rounded bg-surface-container border border-outline-variant font-mono text-[11px] text-primary hover:border-primary"
+                  className="px-3 py-1.5 rounded bg-surface-container border border-outline-variant font-mono text-[11px] text-primary hover:border-primary cursor-pointer"
                 >
                   Retry Map
                 </button>

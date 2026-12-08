@@ -65,7 +65,7 @@ export function Navbar() {
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             aria-expanded={mobileMenuOpen}
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-md bg-surface-container border border-outline-variant text-on-surface hover:border-primary hover:text-primary transition-colors shrink-0"
+            className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-md bg-surface-container border border-outline-variant text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer shrink-0"
           >
             <span className="material-symbols-outlined" aria-hidden="true">
               {mobileMenuOpen ? 'close' : 'menu'}

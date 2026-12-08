@@ -41,7 +41,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="self-start min-h-[40px] px-4 py-2 rounded-md bg-primary text-on-primary font-label text-label-lg"
+              className="self-start min-h-[40px] px-4 py-2 rounded-md bg-primary text-on-primary font-label text-label-lg cursor-pointer"
             >
               Reload Page
             </button>

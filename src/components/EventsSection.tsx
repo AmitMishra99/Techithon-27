@@ -5,6 +5,7 @@ import {
   type EventFilterCategory,
   type SubEventItem,
 } from '../data/festivalData';
+import { useWaitCursor } from '../utils/waitCursor';
 
 interface EventsSectionProps {
   onSelectTrack: (category: EventCategoryItem) => void;
@@ -188,7 +189,10 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
   const [activeFilter, setActiveFilter] = useState<EventFilterCategory>('all');
   const [events, setEvents] = useState<EventCategoryItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [retrying, setRetrying] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useWaitCursor(retrying);
 
   const loadEvents = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -236,6 +240,16 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
       }
     }
   }, []);
+
+  const handleManualReload = useCallback(async () => {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await loadEvents();
+    } finally {
+      setRetrying(false);
+    }
+  }, [loadEvents, retrying]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -352,13 +366,18 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
           </div>
           <button
             type="button"
-            onClick={() => void loadEvents()}
-            className="min-h-[44px] px-5 py-2.5 rounded-md bg-primary text-on-primary font-label text-sm font-semibold inline-flex items-center gap-2 hover:scale-[1.02] active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+            disabled={retrying}
+            aria-busy={retrying}
+            onClick={() => void handleManualReload()}
+            className="min-h-[44px] px-5 py-2.5 rounded-md bg-primary text-on-primary font-label text-sm font-semibold inline-flex items-center gap-2 hover:scale-[1.02] active:scale-95 transition-transform cursor-pointer disabled:opacity-60 disabled:cursor-wait whitespace-nowrap"
           >
-            <span className="material-symbols-outlined text-base" aria-hidden="true">
+            <span
+              className={`material-symbols-outlined text-base ${retrying ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            >
               refresh
             </span>
-            <span>Retry</span>
+            <span>{retrying ? 'Retrying...' : 'Retry'}</span>
           </button>
         </div>
       ) : activeEvents.length === 0 ? (
@@ -382,13 +401,18 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
           </div>
           <button
             type="button"
-            onClick={() => void loadEvents()}
-            className="min-h-[44px] px-5 py-2.5 rounded-md bg-surface-container border border-outline-variant text-on-surface font-label text-sm font-semibold inline-flex items-center gap-2 hover:border-primary hover:text-primary transition-colors cursor-pointer whitespace-nowrap"
+            disabled={retrying}
+            aria-busy={retrying}
+            onClick={() => void handleManualReload()}
+            className="min-h-[44px] px-5 py-2.5 rounded-md bg-surface-container border border-outline-variant text-on-surface font-label text-sm font-semibold inline-flex items-center gap-2 hover:border-primary hover:text-primary transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait whitespace-nowrap"
           >
-            <span className="material-symbols-outlined text-base" aria-hidden="true">
+            <span
+              className={`material-symbols-outlined text-base ${retrying ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            >
               refresh
             </span>
-            <span>Refresh Events</span>
+            <span>{retrying ? 'Refreshing...' : 'Refresh Events'}</span>
           </button>
         </div>
       ) : filteredEvents.length === 0 ? (

@@ -231,7 +231,7 @@ export function EventDetailsModal({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] px-gutter-md py-2 rounded-md bg-surface-container border border-outline-variant font-label text-label-lg text-on-surface-variant hover:text-on-surface hover:border-on-surface/50 transition-colors whitespace-nowrap"
+            className="min-h-[44px] px-gutter-md py-2 rounded-md bg-surface-container border border-outline-variant font-label text-label-lg text-on-surface-variant hover:text-on-surface hover:border-on-surface/50 transition-colors cursor-pointer whitespace-nowrap"
           >
             Back to Events
           </button>

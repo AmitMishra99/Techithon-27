@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { type AccentTone, type SponsorItem } from '../data/festivalData';
+import { useWaitCursor } from '../utils/waitCursor';
 
 interface BackendSponsorDoc {
   _id: string;
@@ -109,7 +110,10 @@ function SponsorCard({ sponsor }: { sponsor: SponsorItem }) {
 export function SponsorsSection() {
   const [sponsors, setSponsors] = useState<SponsorItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [retrying, setRetrying] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useWaitCursor(retrying);
 
   const loadSponsors = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -160,6 +164,16 @@ export function SponsorsSection() {
       }
     }
   }, []);
+
+  const handleManualReload = useCallback(async () => {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await loadSponsors();
+    } finally {
+      setRetrying(false);
+    }
+  }, [loadSponsors, retrying]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -229,13 +243,18 @@ export function SponsorsSection() {
             </div>
             <button
               type="button"
-              onClick={() => void loadSponsors()}
-              className="min-h-[42px] px-4 py-2 rounded-md bg-primary text-on-primary font-label text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:scale-[1.02] active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+              disabled={retrying}
+              aria-busy={retrying}
+              onClick={() => void handleManualReload()}
+              className="min-h-[42px] px-4 py-2 rounded-md bg-primary text-on-primary font-label text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:scale-[1.02] active:scale-95 transition-transform cursor-pointer disabled:opacity-60 disabled:cursor-wait whitespace-nowrap"
             >
-              <span className="material-symbols-outlined text-base" aria-hidden="true">
+              <span
+                className={`material-symbols-outlined text-base ${retrying ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              >
                 refresh
               </span>
-              <span>Retry</span>
+              <span>{retrying ? 'Retrying...' : 'Retry'}</span>
             </button>
           </div>
         ) : sponsors.length === 0 ? (
@@ -256,13 +275,18 @@ export function SponsorsSection() {
             </div>
             <button
               type="button"
-              onClick={() => void loadSponsors()}
-              className="min-h-[42px] px-4 py-2 rounded-md bg-surface-container-low border border-outline-variant text-on-surface font-label text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:border-primary hover:text-primary transition-colors cursor-pointer whitespace-nowrap"
+              disabled={retrying}
+              aria-busy={retrying}
+              onClick={() => void handleManualReload()}
+              className="min-h-[42px] px-4 py-2 rounded-md bg-surface-container-low border border-outline-variant text-on-surface font-label text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:border-primary hover:text-primary transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait whitespace-nowrap"
             >
-              <span className="material-symbols-outlined text-base" aria-hidden="true">
+              <span
+                className={`material-symbols-outlined text-base ${retrying ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              >
                 refresh
               </span>
-              <span>Refresh Sponsors</span>
+              <span>{retrying ? 'Refreshing...' : 'Refresh Sponsors'}</span>
             </button>
           </div>
         ) : (

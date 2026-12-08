@@ -15,6 +15,7 @@ import {
   subscribeToAuthState,
   syncStudentProfile,
 } from '../firebase';
+import { useWaitCursor } from '../utils/waitCursor';
 
 export interface BackendUser {
   uid: string;
@@ -30,6 +31,7 @@ export interface AuthContextValue {
   backendUser: BackendUser | null;
   authReady: boolean;
   signingIn: boolean;
+  signingOut: boolean;
   authError: string | null;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -80,9 +82,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [backendUser, setBackendUser] = useState<BackendUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const syncedUidRef = useRef<string | null>(null);
   const signingInRef = useRef(false);
+  const signingOutRef = useRef(false);
+
+  useWaitCursor(signingIn || signingOut);
 
   useEffect(() => {
     const unsubscribe = subscribeToAuthState((firebaseUser) => {
@@ -135,6 +141,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    if (signingOutRef.current) return;
+    signingOutRef.current = true;
+    setSigningOut(true);
     setAuthError(null);
     syncedUidRef.current = null;
     setBackendUser(null);
@@ -143,6 +152,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       console.error('Sign out failed:', error);
       setAuthError('Could not sign out cleanly. Please try again.');
+    } finally {
+      signingOutRef.current = false;
+      setSigningOut(false);
     }
   }, []);
 
@@ -156,12 +168,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       backendUser,
       authReady,
       signingIn,
+      signingOut,
       authError,
       signIn,
       signOut,
       clearError,
     }),
-    [user, backendUser, authReady, signingIn, authError, signIn, signOut, clearError],
+    [user, backendUser, authReady, signingIn, signingOut, authError, signIn, signOut, clearError],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

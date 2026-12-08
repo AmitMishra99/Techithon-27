@@ -275,15 +275,43 @@ export const createRegistration = async (req, res) => {
       emailStatus: "pending",
     });
 
-    const emailResult = await sendRegistrationEmail(registration);
-    const emailStatus = emailResult.success ? "sent" : "failed";
-    const emailSentAt = emailResult.success ? new Date() : null;
+    let emailResult = {
+      success: false,
+      overallStatus: "failed",
+      sentCount: 0,
+      failedCount: 0,
+      results: [],
+    };
+
+    try {
+      emailResult = await sendRegistrationEmail(registration);
+    } catch (emailError) {
+      console.error(
+        `Unexpected error dispatching emails for ${registration.registrationNumber}:`,
+        emailError?.message || emailError
+      );
+    }
+
+    const emailStatus =
+      emailResult.overallStatus ||
+      (emailResult.success ? "sent" : "failed");
+    const emailSentAt = emailResult.sentCount > 0 ? new Date() : null;
+    const emailDeliveryResults = Array.isArray(emailResult.results)
+      ? emailResult.results.map((entry) => ({
+          email: entry.email,
+          role: entry.role,
+          status: entry.status === "sent" ? "sent" : "failed",
+          sentAt: entry.sentAt || null,
+          error: typeof entry.error === "string" ? entry.error : "",
+        }))
+      : [];
 
     try {
       await Registration.findByIdAndUpdate(registration._id, {
         $set: {
           emailStatus,
           emailSentAt,
+          emailDeliveryResults,
         },
       });
     } catch (updateError) {
@@ -293,11 +321,16 @@ export const createRegistration = async (req, res) => {
       );
     }
 
+    const statusMessage =
+      emailStatus === "sent"
+        ? "Registration completed successfully"
+        : emailStatus === "partial"
+          ? "Registration completed; confirmation email sent to some participants"
+          : "Registration completed, but confirmation email could not be sent";
+
     return res.status(201).json({
       success: true,
-      message: emailResult.success
-        ? "Registration completed successfully"
-        : "Registration completed, but confirmation email could not be sent",
+      message: statusMessage,
       registration: {
         registrationId: registration._id,
         registrationNumber: registration.registrationNumber,
@@ -310,6 +343,14 @@ export const createRegistration = async (req, res) => {
         paymentStatus: registration.paymentStatus,
         registrationStatus: registration.registrationStatus,
         emailStatus,
+        emailDeliveryResults: emailDeliveryResults.map(
+          ({ email, role, status, sentAt }) => ({
+            email,
+            role,
+            status,
+            sentAt,
+          })
+        ),
       },
     });
   } catch (error) {

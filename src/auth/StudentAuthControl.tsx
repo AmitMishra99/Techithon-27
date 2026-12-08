@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, LogIn, LogOut, X } from 'lucide-react';
+import { ChevronDown, Loader2, LogIn, LogOut, X } from 'lucide-react';
 import { useAuth } from './useAuth';
 
 export function StudentAuthControl() {
@@ -7,7 +7,7 @@ export function StudentAuthControl() {
   const [avatarError, setAvatarError] = useState(false);
   const profileContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const { user, authReady, signingIn, authError, signIn, signOut, clearError } =
+  const { user, authReady, signingIn, signingOut, authError, signIn, signOut, clearError } =
     useAuth();
 
   const firstName =
@@ -131,11 +131,17 @@ export function StudentAuthControl() {
               <button
                 type="button"
                 role="menuitem"
+                disabled={signingOut}
+                aria-busy={signingOut}
                 onClick={handleSignOutClick}
-                className="mt-2 w-full min-h-[40px] px-3 rounded-md flex items-center gap-2 font-label text-sm text-on-surface hover:text-error hover:bg-error/10 transition-colors cursor-pointer"
+                className="mt-2 w-full min-h-[40px] px-3 rounded-md flex items-center gap-2 font-label text-sm text-on-surface hover:text-error hover:bg-error/10 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
               >
-                <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Sign Out</span>
+                {signingOut ? (
+                  <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                ) : (
+                  <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+                )}
+                <span>{signingOut ? 'Signing out...' : 'Sign Out'}</span>
               </button>
             </div>
           )}
@@ -145,10 +151,15 @@ export function StudentAuthControl() {
           id="nav-login-btn"
           type="button"
           disabled={signingIn}
+          aria-busy={signingIn}
           onClick={handleLoginClick}
-          className="inline-flex items-center gap-1.5 sm:gap-2 min-h-[40px] px-3 sm:px-4 rounded-md bg-primary/15 hover:bg-primary/25 border border-primary/60 hover:border-primary text-primary font-label text-xs sm:text-label-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          className="inline-flex items-center gap-1.5 sm:gap-2 min-h-[40px] px-3 sm:px-4 rounded-md bg-primary/15 hover:bg-primary/25 border border-primary/60 hover:border-primary text-primary font-label text-xs sm:text-label-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
         >
-          <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+          {signingIn ? (
+            <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+          ) : (
+            <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+          )}
           <span>{signingIn ? 'Signing in...' : 'Login'}</span>
         </button>
       )}

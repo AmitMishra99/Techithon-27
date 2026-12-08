@@ -245,6 +245,41 @@
   animation: vertical-light-sweep 7.5s linear infinite;
 }
 
+@layer base {
+  a[href],
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([aria-disabled="true"]),
+  label[for],
+  summary {
+    cursor: pointer;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not(:disabled):not(:read-only),
+  textarea:not(:disabled):not(:read-only),
+  [contenteditable="true"] {
+    cursor: text;
+  }
+
+  input:disabled,
+  input:read-only,
+  textarea:disabled,
+  textarea:read-only,
+  select:disabled,
+  button:disabled,
+  [role="button"][aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+body.cursor-loading,
+body.cursor-loading *,
+button[aria-busy="true"],
+[aria-busy="true"] button:disabled {
+  cursor: wait !important;
+}
+
 #cyber-cursor-dot,
 #cyber-cursor-ring {
   display: none;
@@ -259,63 +294,73 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  body:not(.cursor-native-mode),
-  body:not(.cursor-native-mode) a,
-  body:not(.cursor-native-mode) button,
-  body:not(.cursor-native-mode) .event-card,
-  body:not(.cursor-native-mode) [role="button"] {
+  body:not(.cursor-native-mode):not(.cursor-loading) {
     cursor: none !important;
   }
+
   body.cursor-native-mode,
   body.cursor-native-mode *,
   form,
+  form *,
   [role="dialog"],
+  [role="dialog"] *,
   .gm-style,
   .gm-style * {
     cursor: auto !important;
   }
-  form a,
-  form button,
-  form label,
-  form select,
-  form [role="button"],
-  [role="dialog"] a,
-  [role="dialog"] button,
-  [role="dialog"] label,
-  [role="dialog"] select,
-  [role="dialog"] [role="button"],
-  body.cursor-native-mode a,
-  body.cursor-native-mode button,
-  body.cursor-native-mode select,
-  body.cursor-native-mode [role="button"],
-  input[type="checkbox"],
-  input[type="radio"],
-  input[type="submit"],
-  input[type="button"] {
+
+  body:not(.cursor-loading) a[href],
+  body:not(.cursor-loading) button:not(:disabled),
+  body:not(.cursor-loading) [role="button"]:not([aria-disabled="true"]),
+  body:not(.cursor-loading) [role="tab"]:not([aria-disabled="true"]),
+  body:not(.cursor-loading) [role="menuitem"]:not([aria-disabled="true"]),
+  body:not(.cursor-loading) .event-card,
+  body:not(.cursor-loading) label[for],
+  body:not(.cursor-loading) select:not(:disabled),
+  body:not(.cursor-loading) summary,
+  body:not(.cursor-loading) input[type="checkbox"]:not(:disabled),
+  body:not(.cursor-loading) input[type="radio"]:not(:disabled),
+  body:not(.cursor-loading) input[type="submit"]:not(:disabled),
+  body:not(.cursor-loading) input[type="button"]:not(:disabled) {
     cursor: pointer !important;
   }
-  input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]),
-  textarea,
-  [contenteditable="true"] {
+
+  body:not(.cursor-loading) input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not(:disabled):not(:read-only),
+  body:not(.cursor-loading) textarea:not(:disabled):not(:read-only),
+  body:not(.cursor-loading) [contenteditable="true"] {
     cursor: text !important;
   }
-  input:disabled,
-  input:read-only,
-  textarea:disabled,
-  textarea:read-only,
-  select:disabled,
-  button:disabled,
-  [role="dialog"] button:disabled {
+
+  body:not(.cursor-loading) input:disabled,
+  body:not(.cursor-loading) input:read-only,
+  body:not(.cursor-loading) textarea:disabled,
+  body:not(.cursor-loading) textarea:read-only,
+  body:not(.cursor-loading) select:disabled,
+  body:not(.cursor-loading) button:disabled,
+  body:not(.cursor-loading) [role="button"][aria-disabled="true"],
+  body:not(.cursor-loading) [role="dialog"] button:disabled {
     cursor: not-allowed !important;
   }
+
+  body.cursor-loading,
+  body.cursor-loading *,
+  body button[aria-busy="true"],
+  body [aria-busy="true"] button:disabled {
+    cursor: wait !important;
+  }
+
   body.cursor-native-mode #cyber-cursor-dot,
-  body.cursor-native-mode #cyber-cursor-ring {
+  body.cursor-native-mode #cyber-cursor-ring,
+  body.cursor-loading #cyber-cursor-dot,
+  body.cursor-loading #cyber-cursor-ring {
     opacity: 0 !important;
   }
+
   #cyber-cursor-dot.is-visible,
   #cyber-cursor-ring.is-visible {
     opacity: 1;
   }
+
   #cyber-cursor-dot {
     display: block;
     width: 8px;
@@ -326,6 +371,7 @@
     box-shadow: 0 0 12px rgba(0, 240, 255, 0.9), 0 0 24px rgba(0, 240, 255, 0.45);
     transition: background-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
   }
+
   #cyber-cursor-ring {
     display: block;
     width: 34px;
@@ -342,6 +388,7 @@
       background-color 180ms ease,
       opacity 150ms ease;
   }
+
   #cyber-cursor-ring.is-hovering {
     width: 54px;
     height: 54px;
@@ -351,9 +398,9 @@
     background-color: rgba(255, 74, 141, 0.08);
     box-shadow: 0 0 24px rgba(255, 74, 141, 0.55), inset 0 0 10px rgba(255, 74, 141, 0.25);
   }
+
   #cyber-cursor-dot.is-hovering {
-    background-color: #FF4A8D;
-    box-shadow: 0 0 16px rgba(255, 74, 141, 1), 0 0 28px rgba(255, 74, 141, 0.65);
+    opacity: 0 !important;
   }
 }
 
@@ -415,7 +462,33 @@
   #cyber-cursor-ring {
     display: none !important;
   }
-  body, a, button, input, select, [role="button"] {
+  body:not(.cursor-loading) {
     cursor: auto !important;
+  }
+  body:not(.cursor-loading) a[href],
+  body:not(.cursor-loading) button:not(:disabled),
+  body:not(.cursor-loading) [role="button"]:not([aria-disabled="true"]),
+  body:not(.cursor-loading) [role="tab"]:not([aria-disabled="true"]),
+  body:not(.cursor-loading) [role="menuitem"]:not([aria-disabled="true"]),
+  body:not(.cursor-loading) .event-card,
+  body:not(.cursor-loading) select:not(:disabled) {
+    cursor: pointer !important;
+  }
+  body:not(.cursor-loading) input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not(:disabled):not(:read-only),
+  body:not(.cursor-loading) textarea:not(:disabled):not(:read-only),
+  body:not(.cursor-loading) [contenteditable="true"] {
+    cursor: text !important;
+  }
+  body:not(.cursor-loading) button:disabled,
+  body:not(.cursor-loading) input:disabled,
+  body:not(.cursor-loading) input:read-only,
+  body:not(.cursor-loading) textarea:disabled,
+  body:not(.cursor-loading) textarea:read-only,
+  body:not(.cursor-loading) select:disabled {
+    cursor: not-allowed !important;
+  }
+  body.cursor-loading,
+  body.cursor-loading * {
+    cursor: wait !important;
   }
 }

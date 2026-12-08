@@ -79,6 +79,37 @@ const memberSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const emailDeliveryResultSchema = new mongoose.Schema(
+  {
+    email: {
+      type: String,
+      required: true,
+      trim: true,
+      lowercase: true,
+    },
+    role: {
+      type: String,
+      enum: ["leader", "member"],
+      required: true,
+    },
+    status: {
+      type: String,
+      enum: ["sent", "failed"],
+      required: true,
+    },
+    sentAt: {
+      type: Date,
+      default: null,
+    },
+    error: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+  },
+  { _id: false }
+);
+
 const counterSchema = new mongoose.Schema(
   {
     _id: { type: String, required: true },
@@ -157,12 +188,16 @@ const registrationSchema = new mongoose.Schema(
     },
     emailStatus: {
       type: String,
-      enum: ["pending", "sent", "failed"],
+      enum: ["pending", "sent", "partial", "failed"],
       default: "pending",
     },
     emailSentAt: {
       type: Date,
       default: null,
+    },
+    emailDeliveryResults: {
+      type: [emailDeliveryResultSchema],
+      default: [],
     },
   },
   {

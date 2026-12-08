@@ -69,8 +69,24 @@ function resolvePaymentSummary(registrationFee, paymentStatus) {
 }
 
 export function resolveReceiptRecipients(registration) {
-  const leaderEmail = registration?.leader?.email?.trim();
-  return leaderEmail ? [leaderEmail] : [];
+  const recipients = [];
+  const seen = new Set();
+
+  const addRecipient = (rawEmail, role) => {
+    const normalized = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
+    if (!normalized || seen.has(normalized)) return;
+    seen.add(normalized);
+    recipients.push({ email: normalized, role });
+  };
+
+  addRecipient(registration?.leader?.email, "leader");
+
+  const members = Array.isArray(registration?.members) ? registration.members : [];
+  for (const member of members) {
+    addRecipient(member?.email, "member");
+  }
+
+  return recipients;
 }
 
 function renderDetailRow(label, value, accentColor = "#f8fafc") {
@@ -358,57 +374,125 @@ export function buildRegistrationReceiptEmail(registration) {
   return { subject, html, text };
 }
 
-export async function sendRegistrationEmail(registration) {
+export async function sendRegistrationEmail(registration, options = {}) {
   const recipients = resolveReceiptRecipients(registration);
   if (recipients.length === 0) {
     return {
       success: false,
+      overallStatus: "failed",
+      sentCount: 0,
+      failedCount: 0,
+      totalRecipients: 0,
+      results: [],
       error: "No verified recipient email address available",
     };
   }
 
-  if (!isMailerConfigured()) {
+  const transporterOverride = options.transporter;
+  const skipConfigCheck = Boolean(transporterOverride);
+
+  if (!skipConfigCheck && !isMailerConfigured()) {
+    const reason = "SMTP email service is not configured";
     console.warn(
       `Confirmation email skipped for ${registration.registrationNumber}: SMTP credentials not configured.`
     );
     return {
       success: false,
-      error: "SMTP email service is not configured",
+      overallStatus: "failed",
+      sentCount: 0,
+      failedCount: recipients.length,
+      totalRecipients: recipients.length,
+      results: recipients.map((recipient) => ({
+        email: recipient.email,
+        role: recipient.role,
+        status: "failed",
+        sentAt: null,
+        error: reason,
+      })),
+      error: reason,
     };
   }
 
-  const transporter = getTransporter();
+  const transporter = transporterOverride || getTransporter();
   if (!transporter) {
+    const reason = "Email transporter unavailable";
     return {
       success: false,
-      error: "Email transporter unavailable",
+      overallStatus: "failed",
+      sentCount: 0,
+      failedCount: recipients.length,
+      totalRecipients: recipients.length,
+      results: recipients.map((recipient) => ({
+        email: recipient.email,
+        role: recipient.role,
+        status: "failed",
+        sentAt: null,
+        error: reason,
+      })),
+      error: reason,
     };
   }
 
+  const fromAddress = options.from || getMailerFrom();
   const { subject, html, text } = buildRegistrationReceiptEmail(registration);
 
-  try {
-    const info = await transporter.sendMail({
-      from: getMailerFrom(),
-      to: recipients.join(", "),
-      subject,
-      text,
-      html,
-    });
+  const results = [];
+  let sentCount = 0;
+  let failedCount = 0;
 
-    return {
-      success: true,
-      messageId: info.messageId,
-      accepted: info.accepted,
-    };
-  } catch (error) {
-    console.error(
-      `Failed to send registration email for ${registration.registrationNumber}:`,
-      error.message
-    );
-    return {
-      success: false,
-      error: "Email delivery failed",
-    };
+  for (const recipient of recipients) {
+    try {
+      const info = await transporter.sendMail({
+        from: fromAddress,
+        to: recipient.email,
+        subject,
+        text,
+        html,
+      });
+
+      sentCount += 1;
+      results.push({
+        email: recipient.email,
+        role: recipient.role,
+        status: "sent",
+        sentAt: new Date(),
+        messageId: info?.messageId,
+        error: "",
+      });
+    } catch (error) {
+      failedCount += 1;
+      const safeError =
+        sanitizeHeaderText(error?.message || "Email delivery failed").slice(0, 240) ||
+        "Email delivery failed";
+
+      console.error(
+        `Failed to send registration email for ${registration.registrationNumber} to ${recipient.role} (${recipient.email}):`,
+        safeError
+      );
+
+      results.push({
+        email: recipient.email,
+        role: recipient.role,
+        status: "failed",
+        sentAt: null,
+        error: safeError,
+      });
+    }
   }
+
+  const overallStatus =
+    sentCount > 0 && failedCount === 0
+      ? "sent"
+      : sentCount > 0
+        ? "partial"
+        : "failed";
+
+  return {
+    success: overallStatus === "sent",
+    overallStatus,
+    sentCount,
+    failedCount,
+    totalRecipients: recipients.length,
+    results,
+  };
 }

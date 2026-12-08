@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { LogIn, Plus, Trash2, CheckCircle2, X } from 'lucide-react';
+import { CheckCircle2, Loader2, LogIn, Plus, Trash2, X } from 'lucide-react';
 import { useAuth } from '../auth';
 import { type AccentTone, type EventCategoryItem } from '../data/festivalData';
+import { useWaitCursor } from '../utils/waitCursor';
 
 interface EventRegistrationModalProps {
   event: EventCategoryItem | null;
@@ -100,6 +101,8 @@ export function EventRegistrationModal({
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmation, setConfirmation] = useState<RegistrationSuccessState | null>(null);
+
+  useWaitCursor(submitting || signingIn);
 
   useEffect(() => {
     if (!event) return;
@@ -412,18 +415,24 @@ export function EventRegistrationModal({
             <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3 pt-2">
               <button
                 type="button"
+                disabled={signingIn}
                 onClick={onClose}
-                className="min-h-[44px] px-4 py-2 rounded-md bg-surface-container border border-outline-variant font-label text-sm text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] px-4 py-2 rounded-md bg-surface-container border border-outline-variant font-label text-sm text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait whitespace-nowrap"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 disabled={signingIn}
+                aria-busy={signingIn}
                 onClick={() => void signIn()}
-                className={`min-h-[44px] px-5 py-2.5 rounded-md font-label text-sm font-semibold inline-flex items-center justify-center gap-2 transition-transform duration-150 hover:scale-[1.02] active:scale-95 disabled:opacity-60 cursor-pointer whitespace-nowrap ${styles.primaryBtn}`}
+                className={`min-h-[44px] px-5 py-2.5 rounded-md font-label text-sm font-semibold inline-flex items-center justify-center gap-2 transition-transform duration-150 hover:scale-[1.02] active:scale-95 disabled:opacity-60 disabled:cursor-wait cursor-pointer whitespace-nowrap ${styles.primaryBtn}`}
               >
-                <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {signingIn ? (
+                  <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                ) : (
+                  <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                )}
                 <span>{signingIn ? 'Signing in...' : 'Continue with Google'}</span>
               </button>
             </div>
@@ -485,7 +494,12 @@ export function EventRegistrationModal({
           </div>
         ) : (
           /* Step 2: Registration Form */
-          <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
+          <form
+            onSubmit={handleSubmit}
+            aria-busy={submitting}
+            className="flex flex-col gap-6"
+            noValidate
+          >
             {/* Compulsory Team Name */}
             <section className="flex flex-col gap-2">
               <label className="flex flex-col gap-1.5">
@@ -634,8 +648,9 @@ export function EventRegistrationModal({
                   {canAddMember && (
                     <button
                       type="button"
+                      disabled={submitting}
                       onClick={handleAddMember}
-                      className="min-h-[40px] px-3.5 py-2 rounded-md bg-surface-container border border-outline-variant hover:border-primary text-primary font-label text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                      className="min-h-[40px] px-3.5 py-2 rounded-md bg-surface-container border border-outline-variant hover:border-primary text-primary font-label text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait whitespace-nowrap"
                     >
                       <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>Add Member</span>
@@ -661,8 +676,9 @@ export function EventRegistrationModal({
                           {canRemoveMember && (
                             <button
                               type="button"
+                              disabled={submitting}
                               onClick={() => handleRemoveMember(index)}
-                              className="inline-flex items-center gap-1 text-xs font-label text-error hover:opacity-80 cursor-pointer"
+                              className="inline-flex items-center gap-1 text-xs font-label text-error hover:opacity-80 cursor-pointer disabled:opacity-50 disabled:cursor-wait"
                             >
                               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>Remove</span>
@@ -757,8 +773,9 @@ export function EventRegistrationModal({
             <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-outline-variant/60">
               <button
                 type="button"
+                disabled={submitting}
                 onClick={onClose}
-                className="min-h-[44px] px-4 py-2 rounded-md bg-surface-container border border-outline-variant font-label text-sm text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] px-4 py-2 rounded-md bg-surface-container border border-outline-variant font-label text-sm text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait whitespace-nowrap"
               >
                 Cancel
               </button>
@@ -766,8 +783,14 @@ export function EventRegistrationModal({
               <button
                 type="submit"
                 disabled={submitting || !teamName.trim()}
-                className={`min-h-[44px] px-6 py-2.5 rounded-md font-label text-sm font-semibold inline-flex items-center justify-center gap-2 transition-transform duration-150 hover:scale-[1.02] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap ${styles.primaryBtn}`}
+                aria-busy={submitting}
+                className={`min-h-[44px] px-6 py-2.5 rounded-md font-label text-sm font-semibold inline-flex items-center justify-center gap-2 transition-transform duration-150 hover:scale-[1.02] active:scale-95 disabled:opacity-60 ${
+                  submitting ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'
+                } cursor-pointer whitespace-nowrap ${styles.primaryBtn}`}
               >
+                {submitting && (
+                  <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                )}
                 <span>
                   {submitting
                     ? 'Submitting...'
