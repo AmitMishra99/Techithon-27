@@ -1,9 +1,14 @@
 import "dotenv/config";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express from "express";
-import { connectDB } from "./config/db.js";
+import mongoose from "mongoose";
+import { closeDB, connectDB } from "./config/db.js";
+import { validateBackendEnv } from "./config/env.js";
 import { verifyMailerConnection } from "./config/mailer.js";
 import { seedEventsIfEmpty } from "./data/eventsSeed.js";
 import { seedSponsorsIfEmpty } from "./data/sponsorsSeed.js";
+import { createRateLimiter } from "./middleware/rateLimit.js";
 import authRoutes from "./routes/authRoutes.js";
 import eventRoutes from "./routes/eventRoutes.js";
 import paymentRoutes from "./routes/paymentRoutes.js";
@@ -11,64 +16,185 @@ import registrationRoutes from "./routes/registrationRoutes.js";
 import sponsorRoutes from "./routes/sponsorRoutes.js";
 import { handleWebhook } from "./controllers/paymentController.js";
 
-const app = express();
-const PORT = process.env.PORT || 5000;
+function buildAllowedOrigins(env = process.env) {
+  const isProduction = env.NODE_ENV === "production";
+  const devDefaults = isProduction
+    ? []
+    : ["http://localhost:3000", "http://localhost:5173"];
 
-const allowedOrigins = new Set(
-  [
-    "http://localhost:3000",
-    "http://localhost:5173",
-    ...(process.env.CLIENT_ORIGIN ? process.env.CLIENT_ORIGIN.split(",") : []),
-  ]
-    .map((origin) => origin.trim())
-    .filter(Boolean)
-);
+  const configured = env.CLIENT_ORIGIN ? env.CLIENT_ORIGIN.split(",") : [];
 
-app.use((req, res, next) => {
-  const origin = req.headers.origin;
-  if (typeof origin === "string" && allowedOrigins.has(origin)) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-    res.setHeader("Vary", "Origin");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-  }
+  return new Set(
+    [...devDefaults, ...configured]
+      .map((origin) => origin.trim())
+      .filter(Boolean)
+  );
+}
 
-  if (req.method === "OPTIONS") {
-    return res.sendStatus(204);
-  }
+export function createApp(options = {}) {
+  const app = express();
+  const allowedOrigins = options.allowedOrigins || buildAllowedOrigins();
+  const webhookHandler = options.webhookHandler || handleWebhook;
+  const checkDbState = options.checkDbState !== false;
 
-  return next();
-});
+  app.disable("x-powered-by");
+  app.set("trust proxy", 1);
 
-app.post(
-  "/api/payments/webhook",
-  express.raw({ type: "application/json" }),
-  handleWebhook
-);
-
-app.use(express.json());
-
-app.get("/api/health", (req, res) => {
-  res.status(200).json({
-    status: "ok",
-    message: "TECHITHON'27 backend is running",
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    next();
   });
-});
 
-app.use("/api/auth", authRoutes);
-app.use("/api/events", eventRoutes);
-app.use("/api/payments", paymentRoutes);
-app.use("/api/registrations", registrationRoutes);
-app.use("/api/sponsors", sponsorRoutes);
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (typeof origin === "string" && allowedOrigins.has(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.setHeader(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Authorization"
+      );
+    }
+
+    if (req.method === "OPTIONS") {
+      return res.sendStatus(204);
+    }
+
+    return next();
+  });
+
+  // Raw body parser MUST be mounted before express.json() for Razorpay webhook HMAC verification
+  app.post(
+    "/api/payments/webhook",
+    express.raw({ type: "application/json", limit: "256kb" }),
+    webhookHandler
+  );
+
+  app.use(express.json({ limit: "100kb" }));
+
+  app.get("/api/health", (_req, res) => {
+    const dbConnected = checkDbState
+      ? mongoose.connection.readyState === 1
+      : true;
+    const statusCode = dbConnected ? 200 : 503;
+
+    return res.status(statusCode).json({
+      status: dbConnected ? "ok" : "degraded",
+      database: dbConnected ? "connected" : "disconnected",
+      message: "TECHITHON'27 backend is running",
+    });
+  });
+
+  const authLimiter =
+    options.authLimiter ||
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      max: 60,
+      message: "Too many authentication requests. Please try again shortly.",
+    });
+
+  const registrationLimiter =
+    options.registrationLimiter ||
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      max: 30,
+      message: "Too many registration attempts. Please try again shortly.",
+    });
+
+  const paymentLimiter =
+    options.paymentLimiter ||
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      max: 40,
+      message: "Too many payment requests. Please try again shortly.",
+    });
+
+  app.use("/api/auth", authLimiter, authRoutes);
+  app.use("/api/events", eventRoutes);
+  app.use("/api/payments", paymentLimiter, paymentRoutes);
+  app.use("/api/registrations", registrationLimiter, registrationRoutes);
+  app.use("/api/sponsors", sponsorRoutes);
+
+  app.use((_req, res) => {
+    return res.status(404).json({
+      success: false,
+      message: "API route not found",
+    });
+  });
+
+  app.use((err, _req, res, _next) => {
+    if (err?.type === "entity.too.large") {
+      return res.status(413).json({
+        success: false,
+        message: "Request payload exceeds allowed size limit",
+      });
+    }
+
+    if (err instanceof SyntaxError && err?.status === 400 && "body" in err) {
+      return res.status(400).json({
+        success: false,
+        message: "Malformed JSON request body",
+      });
+    }
+
+    console.error("Unhandled server error:", err?.message || err);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  });
+
+  return app;
+}
 
 const startServer = async () => {
+  const envStatus = validateBackendEnv();
+  if (!envStatus.ok) {
+    console.error(
+      `Missing required environment variables: ${envStatus.missingRequired.join(", ")}`
+    );
+    process.exit(1);
+  }
+
+  for (const warning of envStatus.warnings) {
+    console.warn(`Configuration notice: ${warning}`);
+  }
+
   await connectDB();
   await seedEventsIfEmpty();
   await seedSponsorsIfEmpty();
   void verifyMailerConnection();
-  app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+
+  const app = createApp();
+  const server = app.listen(envStatus.port, () => {
+    console.log(`Server running on port ${envStatus.port}`);
   });
+
+  let shuttingDown = false;
+  const shutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}, shutting down server gracefully...`);
+    server.close(async () => {
+      try {
+        await closeDB();
+        process.exit(0);
+      } catch (closeErr) {
+        console.error("Error closing MongoDB connection:", closeErr.message);
+        process.exit(1);
+      }
+    });
+  };
+
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
 };
 
-startServer();
+const currentFilePath = fileURLToPath(import.meta.url);
+const executedFilePath = process.argv[1] ? path.resolve(process.argv[1]) : "";
+if (executedFilePath && currentFilePath === executedFilePath) {
+  void startServer();
+}

@@ -267,6 +267,16 @@ export function createPaymentController(overrides = {}) {
         });
       }
 
+      if (
+        event.registrationDeadline &&
+        new Date() > new Date(event.registrationDeadline)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Registration deadline for this event has passed",
+        });
+      }
+
       const authoritativeFee = Math.max(0, Number(event.registrationFee) || 0);
       if (authoritativeFee <= 0) {
         return res.status(400).json({
@@ -347,7 +357,9 @@ export function createPaymentController(overrides = {}) {
         registration: formatRegistrationResponse(updatedRegistration),
       });
     } catch (error) {
-      console.error("Failed to create payment order:", error?.message || error);
+      const safeMessage =
+        error?.error?.description || error?.message || "Unknown order creation error";
+      console.error("Failed to create payment order:", safeMessage);
       return res.status(500).json({
         success: false,
         message: "Unable to initiate payment right now. Please try again.",
@@ -685,6 +697,20 @@ export function createPaymentController(overrides = {}) {
       if (eventName === "payment.captured" || eventName === "order.paid") {
         if (!paymentId) {
           return res.status(200).json({ received: true, ignored: true });
+        }
+
+        const reportedCurrency = readNonEmptyString(
+          paymentEntity?.currency ?? orderEntity?.currency,
+          12
+        ).toUpperCase();
+        if (reportedCurrency && reportedCurrency !== paymentRecord.currency) {
+          console.error(
+            `Webhook currency mismatch for order ${orderId}: expected ${paymentRecord.currency}, received ${reportedCurrency}`
+          );
+          return res.status(400).json({
+            success: false,
+            message: "Webhook payment currency mismatch",
+          });
         }
 
         const reportedAmountPaise = Number(

@@ -1,0 +1,1018 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { describe, it } from "node:test";
+import { connectDB } from "../config/db.js";
+import { validateBackendEnv } from "../config/env.js";
+import {
+  verifyRazorpayPaymentSignature,
+  verifyRazorpayWebhookSignature,
+} from "../config/razorpay.js";
+import { createAuthController } from "../controllers/authController.js";
+import { createEventController } from "../controllers/eventController.js";
+import { createPaymentController } from "../controllers/paymentController.js";
+import { createRegistrationController } from "../controllers/registrationController.js";
+import { createSponsorController } from "../controllers/sponsorController.js";
+import {
+  createRequireAdmin,
+  createVerifyFirebaseToken,
+} from "../middleware/authMiddleware.js";
+import { createRateLimiter } from "../middleware/rateLimit.js";
+import { createApp } from "../server.js";
+import {
+  buildRegistrationReceiptEmail,
+  resolveReceiptRecipients,
+  sendRegistrationEmail,
+} from "../utils/sendRegistrationEmail.js";
+
+function makeRes() {
+  return {
+    statusCode: 200,
+    body: null,
+    headers: {},
+    setHeader(k, v) {
+      this.headers[k] = v;
+    },
+    status(c) {
+      this.statusCode = c;
+      return this;
+    },
+    json(b) {
+      this.body = b;
+      return this;
+    },
+  };
+}
+
+function makeInMemoryModels(initialEvents = []) {
+  const users = [];
+  const events = [...initialEvents];
+  const registrations = [];
+  const payments = [];
+  const sponsors = [];
+  let seq = 0;
+
+  const UserModel = {
+    async findOne(q) {
+      const match = users.find((u) => u.uid === q.uid) || null;
+      return match;
+    },
+    findOneAndUpdate(q, update, opts) {
+      const idx = users.findIndex((u) => u.uid === q.uid);
+      if (idx === -1) {
+        if (!opts?.upsert) return null;
+        const created = {
+          _id: `u_${users.length + 1}`,
+          uid: update.$setOnInsert?.uid || q.uid,
+          role: update.$setOnInsert?.role || "student",
+          ...(update.$set || {}),
+        };
+        users.push(created);
+        return created;
+      }
+      users[idx] = { ...users[idx], ...(update.$set || {}) };
+      return users[idx];
+    },
+  };
+  // Support .select("role") chaining cleanly on Promise-like findOne
+  const origUserFindOne = UserModel.findOne;
+  UserModel.findOne = (q) => {
+    const p = origUserFindOne(q);
+    p.select = () => p;
+    return p;
+  };
+
+  const EventModel = {
+    find(q) {
+      const list = events.filter((e) =>
+        q.isActive === undefined ? true : e.isActive === q.isActive
+      );
+      return {
+        sort() {
+          return this;
+        },
+        select() {
+          return Promise.resolve(list);
+        },
+      };
+    },
+    findOne(q) {
+      const match =
+        events.find(
+          (e) =>
+            String(e._id) === String(q._id) &&
+            (q.isActive === undefined || e.isActive === q.isActive)
+        ) || null;
+      const p = Promise.resolve(match);
+      p.select = () => Promise.resolve(match);
+      return p;
+    },
+    async findById(id) {
+      return events.find((e) => String(e._id) === String(id)) || null;
+    },
+  };
+
+  const RegistrationModel = {
+    async findById(id) {
+      return registrations.find((r) => String(r._id) === String(id)) || null;
+    },
+    async findOne(q) {
+      return (
+        registrations.find((r) => {
+          if (q.eventId && String(r.eventId) !== String(q.eventId)) return false;
+          if (q["leader.userId"] && r.leader.userId !== q["leader.userId"])
+            return false;
+          return true;
+        }) || null
+      );
+    },
+    async create(doc) {
+      const rec = {
+        ...doc,
+        _id: `65f0000000000000000001${String(registrations.length + 10)}`,
+        createdAt: new Date(),
+      };
+      registrations.push(rec);
+      return rec;
+    },
+    async findByIdAndUpdate(id, update) {
+      const idx = registrations.findIndex((r) => String(r._id) === String(id));
+      if (idx === -1) return null;
+      registrations[idx] = { ...registrations[idx], ...(update.$set || {}) };
+      return registrations[idx];
+    },
+    async findOneAndUpdate(filter, update) {
+      const idx = registrations.findIndex((r) => {
+        if (filter._id && String(r._id) !== String(filter._id)) return false;
+        if (filter.razorpayOrderId && r.razorpayOrderId !== filter.razorpayOrderId)
+          return false;
+        if (
+          filter.paymentStatus?.$ne &&
+          r.paymentStatus === filter.paymentStatus.$ne
+        )
+          return false;
+        if (
+          filter.paymentStatus?.$in &&
+          !filter.paymentStatus.$in.includes(r.paymentStatus)
+        )
+          return false;
+        if (
+          typeof filter.paymentStatus === "string" &&
+          r.paymentStatus !== filter.paymentStatus
+        )
+          return false;
+        return true;
+      });
+      if (idx === -1) return null;
+      registrations[idx] = { ...registrations[idx], ...(update.$set || {}) };
+      return registrations[idx];
+    },
+  };
+
+  const PaymentModel = {
+    async findById(id) {
+      return payments.find((p) => String(p._id) === String(id)) || null;
+    },
+    findOne(q) {
+      const match =
+        payments.find((p) => {
+          if (q.razorpayOrderId && p.razorpayOrderId !== q.razorpayOrderId)
+            return false;
+          if (q.registrationId && String(p.registrationId) !== String(q.registrationId))
+            return false;
+          if (q.razorpayPaymentId && p.razorpayPaymentId !== q.razorpayPaymentId)
+            return false;
+          if (q._id?.$ne && String(p._id) === String(q._id.$ne)) return false;
+          return true;
+        }) || null;
+      const promise = Promise.resolve(match);
+      promise.select = () => Promise.resolve(match);
+      return promise;
+    },
+    async create(doc) {
+      const rec = {
+        ...doc,
+        _id: `65f0000000000000000002${String(payments.length + 10)}`,
+        webhookEventsProcessed: [],
+      };
+      payments.push(rec);
+      return rec;
+    },
+    async findByIdAndUpdate(id, update) {
+      const idx = payments.findIndex((p) => String(p._id) === String(id));
+      if (idx === -1) return null;
+      if (update.$set) payments[idx] = { ...payments[idx], ...update.$set };
+      if (update.$addToSet?.webhookEventsProcessed) {
+        payments[idx].webhookEventsProcessed = [
+          ...new Set([
+            ...(payments[idx].webhookEventsProcessed || []),
+            update.$addToSet.webhookEventsProcessed,
+          ]),
+        ];
+      }
+      return payments[idx];
+    },
+    async findOneAndUpdate(filter, update) {
+      const idx = payments.findIndex((p) => {
+        if (filter._id && String(p._id) !== String(filter._id)) return false;
+        if (filter.razorpayOrderId && p.razorpayOrderId !== filter.razorpayOrderId)
+          return false;
+        if (
+          filter.registrationId &&
+          String(p.registrationId) !== String(filter.registrationId)
+        )
+          return false;
+        if (
+          filter.paymentStatus?.$ne &&
+          p.paymentStatus === filter.paymentStatus.$ne
+        )
+          return false;
+        if (
+          typeof filter.paymentStatus === "string" &&
+          p.paymentStatus !== filter.paymentStatus
+        )
+          return false;
+        return true;
+      });
+      if (idx === -1) return null;
+      if (update.$set) payments[idx] = { ...payments[idx], ...update.$set };
+      if (update.$addToSet?.webhookEventsProcessed) {
+        payments[idx].webhookEventsProcessed = [
+          ...new Set([
+            ...(payments[idx].webhookEventsProcessed || []),
+            update.$addToSet.webhookEventsProcessed,
+          ]),
+        ];
+      }
+      return payments[idx];
+    },
+  };
+
+  const SponsorModel = {
+    async create(doc) {
+      const rec = { ...doc, _id: `sp_${sponsors.length + 1}` };
+      sponsors.push(rec);
+      return rec;
+    },
+  };
+
+  return {
+    users,
+    events,
+    registrations,
+    payments,
+    sponsors,
+    UserModel,
+    EventModel,
+    RegistrationModel,
+    PaymentModel,
+    SponsorModel,
+    generateNumber: async () => `TECH27-REG-${String(++seq).padStart(4, "0")}`,
+  };
+}
+
+describe("TECHITHON'27 Backend Complete Audit Test Suite", () => {
+  it("1. Database connection success, missing URI, and connection failure", async () => {
+    const conn = await connectDB({
+      mongoUri: "mongodb://mock-atlas-host/techithon",
+      exitOnFailure: false,
+      connectFn: async (uri, opts) => {
+        assert.equal(opts.serverSelectionTimeoutMS, 10000);
+        return { connection: { host: "mock-atlas-host" }, uri };
+      },
+    });
+    assert.equal(conn.connection.host, "mock-atlas-host");
+
+    await assert.rejects(
+      () =>
+        connectDB({
+          mongoUri: "",
+          exitOnFailure: false,
+          connectFn: async () => ({}),
+        }),
+      /MONGO_URI is not set/
+    );
+
+    await assert.rejects(
+      () =>
+        connectDB({
+          mongoUri: "mongodb://bad-host/db",
+          exitOnFailure: false,
+          connectFn: async () => {
+            throw new Error("ECONNREFUSED");
+          },
+        }),
+      /ECONNREFUSED/
+    );
+  });
+
+  it("2. Firebase token verification: valid token, missing header, expired token, unconfigured", async () => {
+    const verifyValid = createVerifyFirebaseToken(() => ({
+      async verifyIdToken(token) {
+        assert.equal(token, "valid_tok");
+        return {
+          uid: "fb_uid_1",
+          email: "student@ace.edu",
+          name: "Student One",
+          firebase: { sign_in_provider: "google.com" },
+        };
+      },
+    }));
+
+    let nextCalled = false;
+    const reqOk = { headers: { authorization: "Bearer valid_tok" } };
+    const resOk = makeRes();
+    await verifyValid(reqOk, resOk, () => {
+      nextCalled = true;
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(reqOk.user.uid, "fb_uid_1");
+
+    const resMissing = makeRes();
+    await verifyValid({ headers: {} }, resMissing, () => {});
+    assert.equal(resMissing.statusCode, 401);
+
+    const verifyExpired = createVerifyFirebaseToken(() => ({
+      async verifyIdToken() {
+        const err = new Error("Token expired");
+        err.code = "auth/id-token-expired";
+        throw err;
+      },
+    }));
+    const resExpired = makeRes();
+    await verifyExpired(
+      { headers: { authorization: "Bearer expired_tok" } },
+      resExpired,
+      () => {}
+    );
+    assert.equal(resExpired.statusCode, 401);
+
+    const verifyUnconfigured = createVerifyFirebaseToken(() => null);
+    const resUnconf = makeRes();
+    await verifyUnconfigured(
+      { headers: { authorization: "Bearer any" } },
+      resUnconf,
+      () => {}
+    );
+    assert.equal(resUnconf.statusCode, 503);
+  });
+
+  it("3. Student profile creation, update, and role-tampering prevention", async () => {
+    const db = makeInMemoryModels();
+    const authCtrl = createAuthController({ UserModel: db.UserModel });
+
+    // Create student profile (attempting role: "admin" in body must be ignored)
+    const resCreate = makeRes();
+    await authCtrl.syncUser(
+      {
+        user: {
+          uid: "uid_stu_1",
+          email: "Amit@ACE.edu",
+          name: "Amit Mishra",
+          picture: "https://pic.test/a.png",
+          firebase: { sign_in_provider: "google.com" },
+        },
+        body: { role: "admin", uid: "hijacked" },
+      },
+      resCreate
+    );
+    assert.equal(resCreate.statusCode, 200);
+    assert.equal(resCreate.body.user.role, "student");
+    assert.equal(resCreate.body.user.uid, "uid_stu_1");
+
+    // Update profile fields without elevating role
+    const resUpdate = makeRes();
+    await authCtrl.syncUser(
+      {
+        user: {
+          uid: "uid_stu_1",
+          email: "amit@ace.edu",
+          name: "Amit R. Mishra",
+          picture: "https://pic.test/b.png",
+          firebase: { sign_in_provider: "google.com" },
+        },
+        body: { role: "admin" },
+      },
+      resUpdate
+    );
+    assert.equal(resUpdate.statusCode, 200);
+    assert.equal(resUpdate.body.user.name, "Amit R. Mishra");
+    assert.equal(resUpdate.body.user.role, "student");
+
+    const resMe = makeRes();
+    await authCtrl.getCurrentUser({ user: { uid: "uid_stu_1" } }, resMe);
+    assert.equal(resMe.statusCode, 200);
+    assert.equal(resMe.body.user.name, "Amit R. Mishra");
+
+    const resMissing = makeRes();
+    await authCtrl.getCurrentUser({ user: { uid: "uid_unknown" } }, resMissing);
+    assert.equal(resMissing.statusCode, 404);
+  });
+
+  it("4, 5, 6, 7, 8. Individual/team registration, mixed colleges/branches, limits, duplicates, inactive/expired, free event", async () => {
+    const futureDate = new Date("2027-03-14T23:59:59+05:30");
+    const pastDate = new Date("2025-01-01T00:00:00Z");
+    const events = [
+      {
+        _id: "65f000000000000000000001",
+        title: "Sim Racing XR",
+        category: "Arena & XR",
+        registrationType: "individual",
+        minTeamSize: 1,
+        maxTeamSize: 1,
+        registrationFee: 0,
+        isActive: true,
+        registrationDeadline: futureDate,
+      },
+      {
+        _id: "65f000000000000000000002",
+        title: "Hackithon 24H",
+        category: "AI & Software",
+        registrationType: "team",
+        minTeamSize: 2,
+        maxTeamSize: 4,
+        registrationFee: 400,
+        isActive: true,
+        registrationDeadline: futureDate,
+      },
+      {
+        _id: "65f000000000000000000003",
+        title: "Inactive Event",
+        category: "Hardware",
+        registrationType: "individual",
+        minTeamSize: 1,
+        maxTeamSize: 1,
+        registrationFee: 100,
+        isActive: false,
+        registrationDeadline: futureDate,
+      },
+      {
+        _id: "65f000000000000000000004",
+        title: "Expired Event",
+        category: "Hardware",
+        registrationType: "individual",
+        minTeamSize: 1,
+        maxTeamSize: 1,
+        registrationFee: 100,
+        isActive: true,
+        registrationDeadline: pastDate,
+      },
+    ];
+
+    const db = makeInMemoryModels(events);
+    const mailLog = [];
+    const regCtrl = createRegistrationController({
+      EventModel: db.EventModel,
+      RegistrationModel: db.RegistrationModel,
+      generateNumber: db.generateNumber,
+      sendEmail: (reg) =>
+        sendRegistrationEmail(reg, {
+          transporter: {
+            async sendMail(msg) {
+              mailLog.push(msg);
+              return { messageId: `m_${mailLog.length}` };
+            },
+          },
+          from: "TECHITHON <noreply@test>",
+        }),
+      isValidObjectId: () => true,
+    });
+
+    // Public active events list & inactive check
+    const evCtrl = createEventController({
+      EventModel: db.EventModel,
+      isValidObjectId: (id) => /^[a-f0-9]{24}$/i.test(id),
+    });
+    const listRes = makeRes();
+    await evCtrl.getActiveEvents({}, listRes);
+    assert.equal(listRes.statusCode, 200);
+    assert.equal(listRes.body.count, 3);
+
+    const inactiveGetRes = makeRes();
+    await evCtrl.getEventById({ params: { id: events[2]._id } }, inactiveGetRes);
+    assert.equal(inactiveGetRes.statusCode, 404);
+
+    // Individual free event skips Razorpay and emails immediately
+    const freeRes = makeRes();
+    await regCtrl.createRegistration(
+      {
+        user: { uid: "u_solo", email: "solo@ace.edu" },
+        params: { eventId: events[0]._id },
+        body: {
+          teamName: "SoloRacer",
+          leader: {
+            name: "Rohan",
+            phone: "9876543210",
+            collegeName: "ACE",
+            branch: "EXTC",
+            year: "TE",
+          },
+          members: [],
+        },
+      },
+      freeRes
+    );
+    assert.equal(freeRes.statusCode, 201);
+    assert.equal(freeRes.body.requiresPayment, false);
+    assert.equal(freeRes.body.registration.paymentStatus, "not_applicable");
+    assert.equal(mailLog.length, 1);
+
+    // Duplicate free registration blocked with 409
+    const dupFreeRes = makeRes();
+    await regCtrl.createRegistration(
+      {
+        user: { uid: "u_solo", email: "solo@ace.edu" },
+        params: { eventId: events[0]._id },
+        body: {
+          teamName: "SoloRacer",
+          leader: {
+            name: "Rohan",
+            phone: "9876543210",
+            collegeName: "ACE",
+            branch: "EXTC",
+            year: "TE",
+          },
+          members: [],
+        },
+      },
+      dupFreeRes
+    );
+    assert.equal(dupFreeRes.statusCode, 409);
+
+    // Team registration with 4 members from different colleges/branches/years
+    const teamRes = makeRes();
+    await regCtrl.createRegistration(
+      {
+        user: { uid: "u_team", email: "lead@ace.edu" },
+        params: { eventId: events[1]._id },
+        body: {
+          teamName: "Quantum Crew",
+          leader: {
+            name: "Amit",
+            phone: "9111111111",
+            collegeName: "Atharva College",
+            branch: "CS",
+            year: "BE",
+          },
+          members: [
+            { name: "M1", email: "m1@vjti.edu", phone: "9222222222", collegeName: "VJTI", branch: "IT", year: "TE" },
+            { name: "M2", email: "m2@spit.edu", phone: "9333333333", collegeName: "SPIT", branch: "EXTC", year: "SE" },
+            { name: "M3", email: "m3@djscoe.edu", phone: "9444444444", collegeName: "DJSCE", branch: "AI&DS", year: "FE" },
+          ],
+        },
+      },
+      teamRes
+    );
+    assert.equal(teamRes.statusCode, 201);
+    assert.equal(teamRes.body.registration.teamSize, 4);
+    assert.equal(teamRes.body.requiresPayment, true);
+    assert.equal(mailLog.length, 1, "No early email before payment for paid event");
+
+    // Exceeding max team size rejected
+    const oversizedRes = makeRes();
+    await regCtrl.createRegistration(
+      {
+        user: { uid: "u_over", email: "over@ace.edu" },
+        params: { eventId: events[1]._id },
+        body: {
+          teamName: "Too Big",
+          leader: { name: "L", phone: "9111111111", collegeName: "C", branch: "B", year: "Y" },
+          members: [1, 2, 3, 4].map((i) => ({
+            name: `M${i}`,
+            email: `m${i}@ace.edu`,
+            phone: `900000000${i}`,
+            collegeName: "C",
+            branch: "B",
+            year: "Y",
+          })),
+        },
+      },
+      oversizedRes
+    );
+    assert.equal(oversizedRes.statusCode, 400);
+
+    // Inactive & expired event registrations blocked
+    const resInactive = makeRes();
+    await regCtrl.createRegistration(
+      {
+        user: { uid: "u_inact", email: "a@ace.edu" },
+        params: { eventId: events[2]._id },
+        body: {
+          teamName: "X",
+          leader: { name: "A", phone: "9876543210", collegeName: "ACE", branch: "CS", year: "TE" },
+        },
+      },
+      resInactive
+    );
+    assert.equal(resInactive.statusCode, 404);
+
+    const resExpired = makeRes();
+    await regCtrl.createRegistration(
+      {
+        user: { uid: "u_exp", email: "b@ace.edu" },
+        params: { eventId: events[3]._id },
+        body: {
+          teamName: "Y",
+          leader: { name: "B", phone: "9876543210", collegeName: "ACE", branch: "CS", year: "TE" },
+        },
+      },
+      resExpired
+    );
+    assert.equal(resExpired.statusCode, 400);
+  });
+
+  it("9, 10, 11, 12, 13, 14, 15, 16. Razorpay order, failure, retry, invalid signature, webhook raw body, idempotency, multi-recipient & partial email failure", async () => {
+    const TEST_KEY_ID = "rzp_test_demoKey123";
+    const TEST_KEY_SECRET = "test_secret_abc123";
+    const TEST_WEBHOOK_SECRET = "whsec_demo_999";
+
+    const db = makeInMemoryModels([
+      {
+        _id: "65f000000000000000000010",
+        title: "Hackithon 24H Flagship",
+        category: "AI & Software",
+        registrationType: "team",
+        minTeamSize: 2,
+        maxTeamSize: 4,
+        registrationFee: 400,
+        isActive: true,
+        registrationDeadline: new Date("2027-03-14T23:59:59+05:30"),
+      },
+    ]);
+
+    let orderSeq = 0;
+    const sentMailCalls = [];
+
+    // Fail delivery ONLY for m2@spit.edu to verify fault isolation (#16)
+    const partialFailTransporter = {
+      async sendMail(msg) {
+        if (msg.to === "m2@spit.edu") {
+          throw new Error("550 Mailbox unavailable");
+        }
+        sentMailCalls.push(msg);
+        return { messageId: `msg_${sentMailCalls.length}` };
+      },
+    };
+
+    const sendEmailFn = (reg) =>
+      sendRegistrationEmail(reg, {
+        transporter: partialFailTransporter,
+        from: "TECHITHON <noreply@test>",
+      });
+
+    const regCtrl = createRegistrationController({
+      EventModel: db.EventModel,
+      RegistrationModel: db.RegistrationModel,
+      generateNumber: db.generateNumber,
+      sendEmail: sendEmailFn,
+      isValidObjectId: () => true,
+    });
+
+    const payCtrl = createPaymentController({
+      EventModel: db.EventModel,
+      PaymentModel: db.PaymentModel,
+      RegistrationModel: db.RegistrationModel,
+      getClient: () => ({
+        orders: {
+          async create(opts) {
+            orderSeq += 1;
+            return { id: `order_audit_${orderSeq}`, ...opts };
+          },
+        },
+      }),
+      getKeyId: () => TEST_KEY_ID,
+      isConfigured: () => true,
+      isWebhookConfigured: () => true,
+      verifySignature: (args) =>
+        verifyRazorpayPaymentSignature({ ...args, keySecret: TEST_KEY_SECRET }),
+      verifyWebhookSignature: (args) =>
+        verifyRazorpayWebhookSignature({
+          ...args,
+          webhookSecret: TEST_WEBHOOK_SECRET,
+        }),
+      sendEmail: sendEmailFn,
+      isValidObjectId: () => true,
+    });
+
+    // Create 4-member paid team registration
+    const rRes = makeRes();
+    await regCtrl.createRegistration(
+      {
+        user: { uid: "uid_team_1", email: "lead@ace.edu" },
+        params: { eventId: "65f000000000000000000010" },
+        body: {
+          teamName: "Cyber Phoenix",
+          leader: { name: "Amit", phone: "9111111111", collegeName: "ACE", branch: "CS", year: "BE" },
+          members: [
+            { name: "M1", email: "m1@vjti.edu", phone: "9222222222", collegeName: "VJTI", branch: "IT", year: "TE" },
+            { name: "M2", email: "m2@spit.edu", phone: "9333333333", collegeName: "SPIT", branch: "EXTC", year: "SE" },
+            { name: "M3", email: "m3@djscoe.edu", phone: "9444444444", collegeName: "DJSCE", branch: "AI", year: "FE" },
+          ],
+        },
+      },
+      rRes
+    );
+    assert.equal(rRes.statusCode, 201);
+    const regId = rRes.body.registration.registrationId;
+
+    // Order #1 (ignores frontend-injected amount)
+    const o1 = makeRes();
+    await payCtrl.createOrder(
+      { user: { uid: "uid_team_1" }, body: { registrationId: regId, amount: 1 } },
+      o1
+    );
+    assert.equal(o1.statusCode, 201);
+    assert.equal(o1.body.order.amountPaise, 40000);
+    assert.equal(o1.body.order.currency, "INR");
+
+    // Unauthorized student cannot create order for another user's registration
+    const unauthOrder = makeRes();
+    await payCtrl.createOrder(
+      { user: { uid: "uid_attacker" }, body: { registrationId: regId } },
+      unauthOrder
+    );
+    assert.equal(unauthOrder.statusCode, 403);
+
+    // Invalid signature rejected
+    const badVerify = makeRes();
+    await payCtrl.verifyPayment(
+      {
+        user: { uid: "uid_team_1" },
+        body: {
+          registrationId: regId,
+          razorpay_order_id: o1.body.order.orderId,
+          razorpay_payment_id: "pay_bad",
+          razorpay_signature: "f".repeat(64),
+        },
+      },
+      badVerify
+    );
+    assert.equal(badVerify.statusCode, 400);
+    assert.equal(sentMailCalls.length, 0);
+
+    // Failed / cancelled payment & Retry generates unique order without duplicate registration
+    const failRes = makeRes();
+    await payCtrl.recordPaymentFailure(
+      {
+        user: { uid: "uid_team_1" },
+        body: {
+          registrationId: regId,
+          razorpayOrderId: o1.body.order.orderId,
+          code: "CANCELLED",
+          reason: "User closed modal",
+        },
+      },
+      failRes
+    );
+    assert.equal(failRes.statusCode, 200);
+
+    const o2 = makeRes();
+    await payCtrl.createOrder(
+      { user: { uid: "uid_team_1" }, body: { registrationId: regId } },
+      o2
+    );
+    assert.equal(o2.statusCode, 201);
+    assert.notEqual(o2.body.order.orderId, o1.body.order.orderId);
+    assert.equal(db.registrations.length, 1);
+
+    // Valid signature completes payment, emails remaining 3 recipients despite 1 failure, preserves paid status
+    const payId = "pay_audit_ok";
+    const goodSig = crypto
+      .createHmac("sha256", TEST_KEY_SECRET)
+      .update(`${o2.body.order.orderId}|${payId}`)
+      .digest("hex");
+
+    const goodVerify = makeRes();
+    await payCtrl.verifyPayment(
+      {
+        user: { uid: "uid_team_1" },
+        body: {
+          registrationId: regId,
+          razorpay_order_id: o2.body.order.orderId,
+          razorpay_payment_id: payId,
+          razorpay_signature: goodSig,
+        },
+      },
+      goodVerify
+    );
+    assert.equal(goodVerify.statusCode, 200);
+    assert.equal(goodVerify.body.registration.paymentStatus, "paid");
+    assert.equal(goodVerify.body.registration.emailStatus, "partial");
+    assert.deepEqual(
+      sentMailCalls.map((m) => m.to),
+      ["lead@ace.edu", "m1@vjti.edu", "m3@djscoe.edu"]
+    );
+    assert.ok(!sentMailCalls[0].html.includes("9111111111"));
+    assert.ok(!sentMailCalls[0].html.includes("lead@ace.edu"));
+
+    // Duplicate webhook & duplicate verify send ZERO additional emails
+    const app = createApp({
+      webhookHandler: payCtrl.handleWebhook,
+      checkDbState: false,
+    });
+    const server = app.listen(0);
+    const port = server.address().port;
+    const rawWebhook = JSON.stringify({
+      event: "payment.captured",
+      payload: {
+        payment: {
+          entity: {
+            id: payId,
+            order_id: o2.body.order.orderId,
+            amount: 40000,
+            currency: "INR",
+            method: "upi",
+          },
+        },
+      },
+    });
+    const whSig = crypto
+      .createHmac("sha256", TEST_WEBHOOK_SECRET)
+      .update(rawWebhook)
+      .digest("hex");
+
+    try {
+      const badWh = await fetch(`http://127.0.0.1:${port}/api/payments/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-razorpay-signature": "wrong",
+        },
+        body: rawWebhook,
+      });
+      assert.equal(badWh.status, 401);
+
+      const okWh1 = await fetch(`http://127.0.0.1:${port}/api/payments/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "x-razorpay-signature": whSig,
+        },
+        body: rawWebhook,
+      });
+      assert.equal(okWh1.status, 200);
+      assert.equal(sentMailCalls.length, 3, "Webhook after verify sent 0 extra emails");
+
+      const okWh2 = await fetch(`http://127.0.0.1:${port}/api/payments/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-razorpay-signature": whSig,
+        },
+        body: rawWebhook,
+      });
+      assert.equal(okWh2.status, 200);
+      assert.equal((await okWh2.json()).duplicate, true);
+      assert.equal(sentMailCalls.length, 3);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("17. Admin RBAC & safe image upload validation", async () => {
+    const db = makeInMemoryModels();
+    db.users.push({ uid: "stu_1", email: "s@ace.edu", role: "student" });
+    db.users.push({ uid: "adm_1", email: "a@ace.edu", role: "admin" });
+
+    const requireAdminMw = createRequireAdmin(db.UserModel);
+    const sponsorCtrl = createSponsorController({
+      SponsorModel: db.SponsorModel,
+      UserModel: db.UserModel,
+      isCloudinaryConfigured: () => true,
+      uploadSponsorLogoBuffer: async (_buf, pubId) => ({
+        imageUrl: `https://res.cloudinary.com/demo/image/upload/${pubId}.png`,
+        imagePublicId: pubId,
+      }),
+    });
+
+    const studentRes = makeRes();
+    let adminNext = false;
+    await requireAdminMw({ user: { uid: "stu_1" } }, studentRes, () => {
+      adminNext = true;
+    });
+    assert.equal(adminNext, false);
+    assert.equal(studentRes.statusCode, 403);
+
+    const adminRes = makeRes();
+    const reqAdmin = { user: { uid: "adm_1" } };
+    await requireAdminMw(reqAdmin, adminRes, () => {
+      adminNext = true;
+    });
+    assert.equal(adminNext, true);
+    assert.equal(reqAdmin.user.role, "admin");
+
+    // Reject spoofed MIME executable/HTML buffer
+    const spoofedRes = makeRes();
+    await sponsorCtrl.createSponsor(
+      {
+        user: { uid: "adm_1", role: "admin" },
+        body: { companyName: "Acme", partnerType: "TITLE" },
+        file: {
+          mimetype: "image/png",
+          buffer: Buffer.from("<script>alert(1)</script>"),
+        },
+      },
+      spoofedRes
+    );
+    assert.equal(spoofedRes.statusCode, 400);
+
+    // Accept valid PNG magic bytes
+    const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const validRes = makeRes();
+    await sponsorCtrl.createSponsor(
+      {
+        user: { uid: "adm_1", role: "admin" },
+        body: { companyName: "TechCorp", partnerType: "GOLD PARTNER" },
+        file: { mimetype: "image/png", buffer: validPng },
+      },
+      validRes
+    );
+    assert.equal(validRes.statusCode, 201);
+  });
+
+  it("18. Error handling, malformed JSON, 404, rate limiting, health check, env validation, receipt privacy", async () => {
+    const envCheck = validateBackendEnv({
+      MONGO_URI: "",
+      NODE_ENV: "production",
+      PORT: "notaport",
+    });
+    assert.equal(envCheck.ok, false);
+    assert.deepEqual(envCheck.missingRequired, ["MONGO_URI"]);
+    assert.equal(envCheck.port, 5000);
+    assert.ok(envCheck.warnings.length >= 2);
+
+    const tightLimiter = createRateLimiter({
+      windowMs: 60000,
+      max: 2,
+      message: "Limit reached",
+    });
+
+    const app = createApp({
+      authLimiter: tightLimiter,
+      checkDbState: true, // disconnected in unit test -> 503
+    });
+    const server = app.listen(0);
+    const port = server.address().port;
+
+    try {
+      // Disconnected DB reports 503 degraded cleanly
+      const healthRes = await fetch(`http://127.0.0.1:${port}/api/health`);
+      assert.equal(healthRes.status, 503);
+      assert.equal((await healthRes.json()).database, "disconnected");
+
+      // Unknown route returns 404 JSON
+      const notFoundRes = await fetch(`http://127.0.0.1:${port}/api/nonexistent`);
+      assert.equal(notFoundRes.status, 404);
+      assert.equal((await notFoundRes.json()).success, false);
+
+      // Malformed JSON returns 400 JSON without stack leak
+      const badJsonRes = await fetch(`http://127.0.0.1:${port}/api/auth/sync`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{bad_json",
+      });
+      assert.equal(badJsonRes.status, 400);
+      const badJsonBody = await badJsonRes.json();
+      assert.equal(badJsonBody.success, false);
+
+      // Rate limiter triggers 429 on 3rd request
+      const r1 = await fetch(`http://127.0.0.1:${port}/api/auth/me`);
+      const r2 = await fetch(`http://127.0.0.1:${port}/api/auth/me`);
+      const r3 = await fetch(`http://127.0.0.1:${port}/api/auth/me`);
+      assert.equal(r1.status, 401);
+      assert.equal(r2.status, 401);
+      assert.equal(r3.status, 429);
+    } finally {
+      server.close();
+    }
+
+    // Individual receipt & dedup checks
+    const dedup = resolveReceiptRecipients({
+      leader: { email: "Leader@ACE.edu" },
+      members: [
+        { email: "leader@ace.edu" },
+        { email: "invalid-email" },
+        { email: "Member@ACE.edu" },
+      ],
+    });
+    assert.deepEqual(dedup, [
+      { email: "leader@ace.edu", role: "leader" },
+      { email: "member@ace.edu", role: "member" },
+    ]);
+
+    const receipt = buildRegistrationReceiptEmail({
+      registrationNumber: "TECH27-REG-0099",
+      eventName: "Code Combat",
+      registrationType: "individual",
+      teamName: "SoloAce",
+      teamSize: 1,
+      registrationFee: 150,
+      razorpayPaymentId: "pay_99",
+      paymentDate: new Date("2027-03-10T10:00:00Z"),
+      leader: { name: "Amit", email: "amit@ace.edu", phone: "9876543210" },
+      members: [],
+    });
+    assert.ok(receipt.html.includes("Individual (1 Participant)"));
+    assert.ok(!receipt.html.includes("9876543210"));
+    assert.ok(!receipt.html.includes("amit@ace.edu"));
+  });
+});

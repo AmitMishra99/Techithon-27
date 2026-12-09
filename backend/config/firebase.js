@@ -20,13 +20,18 @@ export function getFirebaseAuth() {
     return null;
   }
 
-  const app = initializeApp({
-    credential: cert({
-      projectId,
-      clientEmail,
-      privateKey,
-    }),
-  });
+  try {
+    const app = initializeApp({
+      credential: cert({
+        projectId,
+        clientEmail,
+        privateKey,
+      }),
+    });
 
-  return getAuth(app);
+    return getAuth(app);
+  } catch (error) {
+    console.error("Firebase Admin initialization failed:", error.message);
+    return null;
+  }
 }

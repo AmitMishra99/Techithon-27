@@ -4,7 +4,11 @@ import {
   createSponsor,
   getActiveSponsors,
 } from "../controllers/sponsorController.js";
-import { verifyFirebaseToken } from "../middleware/authMiddleware.js";
+import {
+  requireAdmin,
+  verifyFirebaseToken,
+} from "../middleware/authMiddleware.js";
+import { createRateLimiter } from "../middleware/rateLimit.js";
 
 const ALLOWED_MIME_TYPES = new Set([
   "image/png",
@@ -39,9 +43,22 @@ const handleLogoUpload = (req, res, next) => {
   });
 };
 
+const adminUploadLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: "Too many sponsor write requests. Please try again later.",
+});
+
 const router = Router();
 
 router.get("/", getActiveSponsors);
-router.post("/", verifyFirebaseToken, handleLogoUpload, createSponsor);
+router.post(
+  "/",
+  adminUploadLimiter,
+  verifyFirebaseToken,
+  requireAdmin,
+  handleLogoUpload,
+  createSponsor
+);
 
 export default router;

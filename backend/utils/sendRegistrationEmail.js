@@ -79,6 +79,8 @@ function resolvePaymentSummary(registration, isIndividual) {
   };
 }
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
 export function resolveReceiptRecipients(registration) {
   const recipients = [];
   const seen = new Set();
@@ -86,7 +88,9 @@ export function resolveReceiptRecipients(registration) {
   const addRecipient = (rawEmail, role) => {
     const normalized =
       typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
-    if (!normalized || seen.has(normalized)) return;
+    if (!normalized || !EMAIL_REGEX.test(normalized) || seen.has(normalized)) {
+      return;
+    }
     seen.add(normalized);
     recipients.push({ email: normalized, role });
   };
