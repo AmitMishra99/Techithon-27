@@ -776,8 +776,12 @@ export function EventRegistrationModal({
                 </h3>
                 <p className="font-body text-sm text-on-surface-variant leading-relaxed">
                   {confirmation.amountPaid > 0
-                    ? 'Your payment has been verified and confirmation receipts have been sent to all team participants.'
-                    : 'Your registration is confirmed and receipts have been sent to your email.'}
+                    ? isIndividual || confirmation.teamSize <= 1
+                      ? 'Your payment has been verified and your confirmation receipt has been sent to your email.'
+                      : 'Your payment has been verified and confirmation receipts have been sent to all team participants.'
+                    : isIndividual || confirmation.teamSize <= 1
+                      ? 'Your registration is confirmed and your confirmation receipt has been sent to your email.'
+                      : 'Your registration is confirmed and confirmation receipts have been sent to all team participants.'}
                 </p>
               </div>
             </div>
@@ -800,7 +804,9 @@ export function EventRegistrationModal({
                 <span className="text-on-surface">{confirmation.eventTitle}</span>
               </div>
               <div className="flex flex-col gap-1">
-                <span className="text-on-surface-variant">TEAM NAME</span>
+                <span className="text-on-surface-variant">
+                  {isIndividual ? 'TEAM / HANDLE' : 'TEAM NAME'}
+                </span>
                 <span className="text-on-surface font-semibold">{confirmation.teamName}</span>
               </div>
               <div className="flex flex-col gap-1">
@@ -879,7 +885,9 @@ export function EventRegistrationModal({
                 <span className="text-on-surface">{pendingPayment.eventTitle}</span>
               </div>
               <div className="flex flex-col gap-1">
-                <span className="text-on-surface-variant">TEAM NAME</span>
+                <span className="text-on-surface-variant">
+                  {isIndividual ? 'TEAM / HANDLE' : 'TEAM NAME'}
+                </span>
                 <span className="text-on-surface font-semibold">{pendingPayment.teamName}</span>
               </div>
             </div>

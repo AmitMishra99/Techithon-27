@@ -33,7 +33,7 @@ function formatPaymentDate(dateValue) {
   })} IST`;
 }
 
-function resolvePaymentSummary(registration) {
+function resolvePaymentSummary(registration, isIndividual) {
   const fee = Math.max(0, Number(registration?.registrationFee) || 0);
   const paymentDateDisplay = formatPaymentDate(
     registration?.paymentDate || registration?.createdAt
@@ -50,8 +50,9 @@ function resolvePaymentSummary(registration) {
       statusBg: "rgba(16, 185, 129, 0.16)",
       statusColor: "#34d399",
       statusBorder: "rgba(16, 185, 129, 0.45)",
-      confirmationLine:
-        "Your registration has been successfully confirmed.",
+      confirmationLine: isIndividual
+        ? "Your individual registration has been successfully confirmed."
+        : "Your team registration has been successfully confirmed.",
     };
   }
 
@@ -72,8 +73,9 @@ function resolvePaymentSummary(registration) {
     statusBg: "rgba(16, 185, 129, 0.16)",
     statusColor: "#34d399",
     statusBorder: "rgba(16, 185, 129, 0.45)",
-    confirmationLine:
-      "Your registration and payment have been successfully confirmed.",
+    confirmationLine: isIndividual
+      ? "Your individual registration and payment have been successfully confirmed."
+      : "Your team registration and payment have been successfully confirmed.",
   };
 }
 
@@ -119,7 +121,19 @@ export function buildRegistrationReceiptEmail(registration) {
   const eventName = registration?.eventName || "TECHITHON'27 Event";
   const teamName = registration?.teamName?.trim() || "";
   const leaderName = registration?.leader?.name?.trim() || "Participant";
-  const payment = resolvePaymentSummary(registration);
+  const memberCount = Array.isArray(registration?.members)
+    ? registration.members.length
+    : 0;
+  const teamSize = Math.max(1, Number(registration?.teamSize) || 1 + memberCount);
+  const isIndividual =
+    registration?.registrationType === "individual" ||
+    (teamSize <= 1 && memberCount === 0);
+  const payment = resolvePaymentSummary(registration, isIndividual);
+  const teamLabel = isIndividual ? "Team / Handle" : "Team Name";
+  const leaderLabel = isIndividual ? "Participant Name" : "Team Leader";
+  const registrationTypeLabel = isIndividual
+    ? "Individual (1 Participant)"
+    : `Team (${teamSize} Participants)`;
 
   const subject = sanitizeHeaderText(
     `Registration Confirmed | ${eventName} | TECHITHON'27`
@@ -180,8 +194,9 @@ export function buildRegistrationReceiptEmail(registration) {
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse: collapse;">
                   ${renderSummaryRow("Registration Number", regNumber, "#00f0ff")}
                   ${renderSummaryRow("Event Name", eventName)}
-                  ${teamName ? renderSummaryRow("Team Name", teamName, "#a78bfa") : ""}
-                  ${renderSummaryRow("Team Leader", leaderName)}
+                  ${renderSummaryRow("Participation Type", registrationTypeLabel)}
+                  ${teamName ? renderSummaryRow(teamLabel, teamName, "#a78bfa") : ""}
+                  ${renderSummaryRow(leaderLabel, leaderName)}
                 </table>
               </div>
 
@@ -232,8 +247,9 @@ export function buildRegistrationReceiptEmail(registration) {
     `REGISTRATION DETAILS`,
     `- Registration Number: ${regNumber}`,
     `- Event Name: ${eventName}`,
-    ...(teamName ? [`- Team Name: ${teamName}`] : []),
-    `- Team Leader: ${leaderName}`,
+    `- Participation Type: ${registrationTypeLabel}`,
+    ...(teamName ? [`- ${teamLabel}: ${teamName}`] : []),
+    `- ${leaderLabel}: ${leaderName}`,
     ``,
     `PAYMENT SUMMARY`,
     `- Status: ${payment.statusDisplay}`,

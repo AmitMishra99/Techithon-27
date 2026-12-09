@@ -106,7 +106,7 @@ export const verifyRazorpayWebhookSignature = ({
   webhookSecret = getRazorpayWebhookSecret(),
 }) => {
   if (
-    !rawBody ||
+    (!Buffer.isBuffer(rawBody) && typeof rawBody !== "string") ||
     typeof signature !== "string" ||
     typeof webhookSecret !== "string" ||
     !signature.trim() ||
@@ -117,7 +117,11 @@ export const verifyRazorpayWebhookSignature = ({
 
   const bodyBuffer = Buffer.isBuffer(rawBody)
     ? rawBody
-    : Buffer.from(String(rawBody), "utf8");
+    : Buffer.from(rawBody, "utf8");
+
+  if (bodyBuffer.length === 0) {
+    return false;
+  }
 
   const expectedSignature = crypto
     .createHmac("sha256", webhookSecret.trim())

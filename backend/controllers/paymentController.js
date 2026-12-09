@@ -728,6 +728,13 @@ export function createPaymentController(overrides = {}) {
       }
 
       if (eventName === "payment.failed") {
+        if (
+          Array.isArray(paymentRecord.webhookEventsProcessed) &&
+          paymentRecord.webhookEventsProcessed.includes(eventKey)
+        ) {
+          return res.status(200).json({ received: true, duplicate: true });
+        }
+
         const failureCode =
           readNonEmptyString(paymentEntity?.error_code, 80) ||
           "WEBHOOK_PAYMENT_FAILED";
@@ -748,7 +755,11 @@ export function createPaymentController(overrides = {}) {
         );
 
         await deps.RegistrationModel.findOneAndUpdate(
-          { _id: paymentRecord.registrationId, paymentStatus: "pending" },
+          {
+            _id: paymentRecord.registrationId,
+            paymentStatus: "pending",
+            razorpayOrderId: orderId,
+          },
           { $set: { paymentStatus: "failed" } }
         );
 
