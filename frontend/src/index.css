@@ -398,36 +398,6 @@ button[aria-busy="true"],
   }
 }
 
-@keyframes flip-top-down {
-  0% {
-    transform: rotateX(0deg);
-  }
-  100% {
-    transform: rotateX(-90deg);
-  }
-}
-
-@keyframes flip-bottom-down {
-  0% {
-    transform: rotateX(90deg);
-  }
-  100% {
-    transform: rotateX(0deg);
-  }
-}
-
-.animate-flip-top {
-  animation: flip-top-down 160ms ease-in forwards;
-  transform-origin: bottom center;
-  backface-visibility: hidden;
-}
-
-.animate-flip-bottom {
-  animation: flip-bottom-down 160ms 150ms ease-out both;
-  transform-origin: top center;
-  backface-visibility: hidden;
-}
-
 @keyframes loader-spin-ccw {
   from {
     transform: rotate(360deg);
@@ -446,8 +416,6 @@ button[aria-busy="true"],
     animation: none !important;
     display: none;
   }
-  .animate-flip-top,
-  .animate-flip-bottom,
   .animate-loader-spin-reverse,
   .animate-spin {
     animation: none !important;
