@@ -1,7 +1,19 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { CheckCircle2, Loader2, LogIn, Plus, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  CreditCard,
+  Loader2,
+  LogIn,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../auth';
 import { type AccentTone, type EventCategoryItem } from '../data/festivalData';
+import { ensureRazorpayLoaded } from '../utils/razorpayCheckout';
 import { useWaitCursor } from '../utils/waitCursor';
 
 interface EventRegistrationModalProps {
@@ -18,12 +30,27 @@ interface MemberFormState {
   year: string;
 }
 
-interface RegistrationSuccessState {
+interface PendingPaymentState {
   registrationId: string;
+  registrationNumber: string;
+  eventTitle: string;
+  teamName: string;
+  teamSize: number;
+  registrationFee: number;
+  leaderName: string;
+  leaderEmail: string;
+  leaderPhone: string;
+}
+
+interface RegistrationSuccessState {
+  registrationNumber: string;
   eventTitle: string;
   teamName: string;
   teamSize: number;
   registrationStatus: string;
+  paymentStatus: string;
+  amountPaid: number;
+  paymentId: string;
 }
 
 const EMPTY_MEMBER: MemberFormState = {
@@ -100,9 +127,22 @@ export function EventRegistrationModal({
   const [members, setMembers] = useState<MemberFormState[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [verifyingPayment, setVerifyingPayment] = useState(false);
+  const [awaitingCheckout, setAwaitingCheckout] = useState(false);
+  const [pendingPayment, setPendingPayment] = useState<PendingPaymentState | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<RegistrationSuccessState | null>(null);
+  const isMountedRef = useRef(true);
 
-  useWaitCursor(submitting || signingIn);
+  const isBusy = submitting || verifyingPayment;
+  useWaitCursor(isBusy || signingIn);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!event) return;
@@ -116,6 +156,10 @@ export function EventRegistrationModal({
     setMembers(createInitialMembers(event));
     setFormError(null);
     setSubmitting(false);
+    setVerifyingPayment(false);
+    setAwaitingCheckout(false);
+    setPendingPayment(null);
+    setPaymentError(null);
     setConfirmation(null);
   }, [event?.id, user?.uid, clearError]);
 
@@ -125,14 +169,16 @@ export function EventRegistrationModal({
     document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !verifyingPayment && !awaitingCheckout) {
+        onClose();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [event, onClose]);
+  }, [event, onClose, verifyingPayment, awaitingCheckout]);
 
   if (!event) return null;
 
@@ -263,6 +309,7 @@ export function EventRegistrationModal({
     }
 
     setSubmitting(true);
+    setPaymentError(null);
 
     try {
       const targetEventId = event._id || event.id;
@@ -295,11 +342,15 @@ export function EventRegistrationModal({
       const payload = (await response.json()) as {
         success?: boolean;
         offline?: boolean;
+        requiresPayment?: boolean;
         message?: string;
         registration?: {
           registrationId: string;
+          registrationNumber?: string;
           teamName?: string;
           teamSize: number;
+          registrationFee?: number;
+          paymentStatus?: string;
           registrationStatus: string;
         };
       };
@@ -316,17 +367,288 @@ export function EventRegistrationModal({
         return;
       }
 
-      setConfirmation({
-        registrationId: payload.registration.registrationId,
+      const reg = payload.registration;
+      const fee = Number(reg.registrationFee ?? event.registrationFee ?? 0);
+
+      if (!payload.requiresPayment || fee <= 0) {
+        setConfirmation({
+          registrationNumber: reg.registrationNumber || reg.registrationId,
+          eventTitle: event.title,
+          teamName: reg.teamName || trimmedTeamName,
+          teamSize: reg.teamSize,
+          registrationStatus: reg.registrationStatus,
+          paymentStatus: 'Free',
+          amountPaid: 0,
+          paymentId: 'Free Entry',
+        });
+        return;
+      }
+
+      const pendingData: PendingPaymentState = {
+        registrationId: reg.registrationId,
+        registrationNumber: reg.registrationNumber || reg.registrationId,
         eventTitle: event.title,
-        teamName: payload.registration.teamName || trimmedTeamName,
-        teamSize: payload.registration.teamSize,
-        registrationStatus: payload.registration.registrationStatus,
-      });
+        teamName: reg.teamName || trimmedTeamName,
+        teamSize: reg.teamSize,
+        registrationFee: fee,
+        leaderName: trimmedLeader.name,
+        leaderEmail: leaderEmail,
+        leaderPhone: trimmedLeader.phone,
+      };
+
+      setPendingPayment(pendingData);
+      await initiateRazorpayCheckout(pendingData);
     } catch {
       setFormError('Unable to complete registration right now. Please check your connection and try again.');
     } finally {
+      if (isMountedRef.current) {
+        setSubmitting(false);
+      }
+    }
+  };
+
+  const reportPaymentFailure = async (
+    registrationId: string,
+    razorpayOrderId: string,
+    code: string,
+    reason: string,
+  ) => {
+    if (!user) return;
+    try {
+      const apiBaseUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || '';
+      const idToken = await user.getIdToken();
+      await fetch(`${apiBaseUrl}/api/payments/failure`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          registrationId,
+          razorpayOrderId,
+          code,
+          reason,
+        }),
+      });
+    } catch {
+      // Non-blocking audit notification; user can still retry directly
+    }
+  };
+
+  const initiateRazorpayCheckout = async (pending: PendingPaymentState) => {
+    if (!user) return;
+    setSubmitting(true);
+    setPaymentError(null);
+
+    try {
+      const apiBaseUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || '';
+      const idToken = await user.getIdToken();
+
+      const orderResponse = await fetch(`${apiBaseUrl}/api/payments/create-order`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          registrationId: pending.registrationId,
+        }),
+      });
+
+      const contentType = orderResponse.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setPaymentError('Payment gateway is temporarily unavailable. Please try again shortly.');
+        return;
+      }
+
+      const orderPayload = (await orderResponse.json()) as {
+        success?: boolean;
+        message?: string;
+        order?: {
+          orderId: string;
+          amount: number;
+          amountPaise: number;
+          currency: string;
+          keyId: string;
+        };
+      };
+
+      if (!orderResponse.ok || !orderPayload.success || !orderPayload.order) {
+        setPaymentError(
+          orderPayload.message || 'Unable to create payment order. Please retry.',
+        );
+        return;
+      }
+
+      await ensureRazorpayLoaded();
+      if (!window.Razorpay) {
+        setPaymentError('Payment checkout failed to initialize. Please retry.');
+        return;
+      }
+
+      const { order } = orderPayload;
+      let paymentCallbackStarted = false;
+      let failureRecorded = false;
+
+      const rzp = new window.Razorpay({
+        key: order.keyId,
+        amount: order.amountPaise,
+        currency: order.currency,
+        name: "TECHITHON'27",
+        description: `${pending.eventTitle} · ${pending.teamName}`,
+        order_id: order.orderId,
+        prefill: {
+          name: pending.leaderName,
+          email: pending.leaderEmail,
+          contact: pending.leaderPhone,
+        },
+        notes: {
+          registrationNumber: pending.registrationNumber,
+          event: pending.eventTitle,
+        },
+        theme: {
+          color: '#00f0ff',
+        },
+        modal: {
+          escape: true,
+          backdropclose: false,
+          ondismiss: () => {
+            if (!isMountedRef.current || paymentCallbackStarted) return;
+            setAwaitingCheckout(false);
+            setSubmitting(false);
+            if (!failureRecorded) {
+              failureRecorded = true;
+              void reportPaymentFailure(
+                pending.registrationId,
+                order.orderId,
+                'PAYMENT_CANCELLED',
+                'Checkout closed before completing payment',
+              );
+            }
+            setPaymentError(
+              'Payment was cancelled before completion. Your registration details are saved — click Retry Payment to finish.',
+            );
+          },
+        },
+        handler: async (rzpResponse) => {
+          paymentCallbackStarted = true;
+          if (!isMountedRef.current) return;
+          setAwaitingCheckout(false);
+          setVerifyingPayment(true);
+          setPaymentError(null);
+
+          try {
+            const freshToken = await user.getIdToken();
+            const verifyRes = await fetch(`${apiBaseUrl}/api/payments/verify`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${freshToken}`,
+              },
+              body: JSON.stringify({
+                registrationId: pending.registrationId,
+                razorpay_order_id: rzpResponse.razorpay_order_id,
+                razorpay_payment_id: rzpResponse.razorpay_payment_id,
+                razorpay_signature: rzpResponse.razorpay_signature,
+              }),
+            });
+
+            const verifyContentType = verifyRes.headers.get('content-type') || '';
+            if (!verifyContentType.includes('application/json')) {
+              setPaymentError(
+                'Unable to verify payment right now. Please contact support or retry.',
+              );
+              return;
+            }
+
+            const verifyPayload = (await verifyRes.json()) as {
+              success?: boolean;
+              message?: string;
+              registration?: {
+                registrationNumber?: string;
+                teamName?: string;
+                teamSize?: number;
+                registrationFee?: number;
+                paymentStatus?: string;
+                razorpayPaymentId?: string;
+                registrationStatus?: string;
+              };
+              payment?: {
+                razorpayPaymentId?: string;
+                amount?: number;
+                paymentStatus?: string;
+              };
+            };
+
+            if (!verifyRes.ok || !verifyPayload.success || !verifyPayload.registration) {
+              setPaymentError(
+                verifyPayload.message ||
+                  'Payment verification could not be confirmed. Please retry payment.',
+              );
+              return;
+            }
+
+            const confirmedReg = verifyPayload.registration;
+            setPendingPayment(null);
+            setConfirmation({
+              registrationNumber:
+                confirmedReg.registrationNumber || pending.registrationNumber,
+              eventTitle: pending.eventTitle,
+              teamName: confirmedReg.teamName || pending.teamName,
+              teamSize: confirmedReg.teamSize ?? pending.teamSize,
+              registrationStatus: confirmedReg.registrationStatus || 'submitted',
+              paymentStatus: confirmedReg.paymentStatus || 'paid',
+              amountPaid: verifyPayload.payment?.amount ?? pending.registrationFee,
+              paymentId:
+                verifyPayload.payment?.razorpayPaymentId ||
+                confirmedReg.razorpayPaymentId ||
+                rzpResponse.razorpay_payment_id,
+            });
+          } catch {
+            if (isMountedRef.current) {
+              setPaymentError(
+                'Network error while verifying payment. Please retry or check again shortly.',
+              );
+            }
+          } finally {
+            if (isMountedRef.current) {
+              setVerifyingPayment(false);
+            }
+          }
+        },
+      });
+
+      rzp.on('payment.failed', (errResponse) => {
+        if (!isMountedRef.current) return;
+        const code = errResponse?.error?.code || 'PAYMENT_FAILED';
+        const reason =
+          errResponse?.error?.description ||
+          errResponse?.error?.reason ||
+          'Payment failed during checkout';
+
+        failureRecorded = true;
+        setAwaitingCheckout(false);
+        setSubmitting(false);
+        setPaymentError(`${reason}. Please retry payment to complete registration.`);
+        void reportPaymentFailure(pending.registrationId, order.orderId, code, reason);
+      });
+
       setSubmitting(false);
+      setAwaitingCheckout(true);
+      rzp.open();
+    } catch (err) {
+      if (isMountedRef.current) {
+        setAwaitingCheckout(false);
+        setPaymentError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to open payment checkout. Please retry.',
+        );
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
@@ -341,7 +663,9 @@ export function EventRegistrationModal({
       aria-modal="true"
       aria-labelledby="registration-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !verifyingPayment && !awaitingCheckout) {
+          onClose();
+        }
       }}
     >
       <div
@@ -373,9 +697,10 @@ export function EventRegistrationModal({
 
           <button
             type="button"
+            disabled={verifyingPayment || awaitingCheckout}
             onClick={onClose}
             aria-label="Close registration dialog"
-            className="inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-full bg-surface-container border border-outline-variant text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-full bg-surface-container border border-outline-variant text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-wait"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -438,7 +763,7 @@ export function EventRegistrationModal({
             </div>
           </div>
         ) : confirmation ? (
-          /* Step 3: Registration Confirmation */
+          /* Step 4: Verified Registration Confirmation */
           <div className="flex flex-col gap-5 py-2">
             <div className="flex items-start gap-3">
               <CheckCircle2
@@ -450,22 +775,24 @@ export function EventRegistrationModal({
                   Registration Confirmed
                 </h3>
                 <p className="font-body text-sm text-on-surface-variant leading-relaxed">
-                  Your registration has been verified and saved.
+                  {confirmation.amountPaid > 0
+                    ? 'Your payment has been verified and confirmation receipts have been sent to all team participants.'
+                    : 'Your registration is confirmed and receipts have been sent to your email.'}
                 </p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-md bg-surface-container border border-outline-variant p-4 font-mono text-xs tabular-nums">
               <div className="flex flex-col gap-1">
-                <span className="text-on-surface-variant">REGISTRATION ID</span>
-                <span className="text-on-surface font-semibold break-all">
-                  {confirmation.registrationId}
+                <span className="text-on-surface-variant">REGISTRATION NO.</span>
+                <span className={`${styles.accentText} font-semibold break-all`}>
+                  {confirmation.registrationNumber}
                 </span>
               </div>
               <div className="flex flex-col gap-1">
-                <span className="text-on-surface-variant">STATUS</span>
-                <span className={`${styles.accentText} font-semibold uppercase`}>
-                  {confirmation.registrationStatus}
+                <span className="text-on-surface-variant">PAYMENT STATUS</span>
+                <span className="text-emerald-400 font-semibold uppercase">
+                  {confirmation.paymentStatus}
                 </span>
               </div>
               <div className="flex flex-col gap-1">
@@ -477,8 +804,14 @@ export function EventRegistrationModal({
                 <span className="text-on-surface font-semibold">{confirmation.teamName}</span>
               </div>
               <div className="flex flex-col gap-1">
-                <span className="text-on-surface-variant">TEAM SIZE</span>
-                <span className="text-on-surface">{confirmation.teamSize}</span>
+                <span className="text-on-surface-variant">AMOUNT PAID</span>
+                <span className="text-on-surface font-semibold">
+                  {formatFee(confirmation.amountPaid)}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-on-surface-variant">PAYMENT ID</span>
+                <span className="text-on-surface break-all">{confirmation.paymentId}</span>
               </div>
             </div>
 
@@ -489,6 +822,114 @@ export function EventRegistrationModal({
                 className={`min-h-[44px] px-6 py-2.5 rounded-md font-label text-sm font-semibold cursor-pointer whitespace-nowrap ${styles.primaryBtn}`}
               >
                 Done
+              </button>
+            </div>
+          </div>
+        ) : pendingPayment ? (
+          /* Step 3: Payment Pending / Retry Checkout */
+          <div className="flex flex-col gap-5 py-2" aria-busy={isBusy || awaitingCheckout}>
+            <div className="flex items-start gap-3">
+              {verifyingPayment ? (
+                <Loader2
+                  className={`w-6 h-6 shrink-0 mt-0.5 animate-spin ${styles.accentText}`}
+                  aria-hidden="true"
+                />
+              ) : paymentError ? (
+                <AlertCircle
+                  className="w-6 h-6 shrink-0 mt-0.5 text-error"
+                  aria-hidden="true"
+                />
+              ) : (
+                <CreditCard
+                  className={`w-6 h-6 shrink-0 mt-0.5 ${styles.accentText}`}
+                  aria-hidden="true"
+                />
+              )}
+              <div className="flex flex-col gap-1">
+                <h3 className="font-headline text-lg text-on-surface">
+                  {verifyingPayment
+                    ? 'Verifying Your Payment...'
+                    : awaitingCheckout
+                      ? 'Complete Payment in Checkout Window'
+                      : 'Complete Payment to Confirm Registration'}
+                </h3>
+                <p className="font-body text-sm text-on-surface-variant leading-relaxed">
+                  {verifyingPayment
+                    ? 'Confirming payment signature and issuing registration receipt.'
+                    : 'Pay securely via UPI, Credit/Debit Cards, Net Banking, or Wallets. Your registration details are saved safely.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-md bg-surface-container border border-outline-variant p-4 font-mono text-xs tabular-nums">
+              <div className="flex flex-col gap-1">
+                <span className="text-on-surface-variant">REGISTRATION NO.</span>
+                <span className={`${styles.accentText} font-semibold`}>
+                  {pendingPayment.registrationNumber}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-on-surface-variant">AMOUNT PAYABLE</span>
+                <span className="text-on-surface font-semibold">
+                  {formatFee(pendingPayment.registrationFee)}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-on-surface-variant">EVENT</span>
+                <span className="text-on-surface">{pendingPayment.eventTitle}</span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-on-surface-variant">TEAM NAME</span>
+                <span className="text-on-surface font-semibold">{pendingPayment.teamName}</span>
+              </div>
+            </div>
+
+            {paymentError && (
+              <div
+                role="alert"
+                className="rounded-md bg-error-container/40 border border-error/60 px-3.5 py-2.5 text-xs text-on-error-container"
+              >
+                {paymentError}
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-outline-variant/60">
+              <button
+                type="button"
+                disabled={isBusy || awaitingCheckout}
+                onClick={() => {
+                  setPendingPayment(null);
+                  setPaymentError(null);
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-md bg-surface-container border border-outline-variant font-label text-sm text-on-surface-variant hover:text-on-surface transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-wait whitespace-nowrap"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Edit Details</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isBusy || awaitingCheckout}
+                aria-busy={isBusy || awaitingCheckout}
+                onClick={() => void initiateRazorpayCheckout(pendingPayment)}
+                className={`min-h-[44px] px-6 py-2.5 rounded-md font-label text-sm font-semibold inline-flex items-center justify-center gap-2 transition-transform duration-150 hover:scale-[1.02] active:scale-95 disabled:opacity-60 disabled:cursor-wait cursor-pointer whitespace-nowrap ${styles.primaryBtn}`}
+              >
+                {isBusy ? (
+                  <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                )}
+                <span>
+                  {verifyingPayment
+                    ? 'Verifying Payment...'
+                    : submitting
+                      ? 'Opening Checkout...'
+                      : awaitingCheckout
+                        ? 'Checkout Open...'
+                        : paymentError
+                          ? `Retry Payment (${formatFee(pendingPayment.registrationFee)})`
+                          : `Proceed to Pay (${formatFee(pendingPayment.registrationFee)})`}
+                </span>
               </button>
             </div>
           </div>

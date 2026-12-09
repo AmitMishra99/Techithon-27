@@ -17,12 +17,12 @@ function sanitizeHeaderText(value) {
   return String(value ?? "").replace(/[\r\n]+/g, " ").trim();
 }
 
-function formatRegistrationDate(dateValue) {
+function formatPaymentDate(dateValue) {
   const date = dateValue ? new Date(dateValue) : new Date();
   if (Number.isNaN(date.getTime())) {
     return "Just now";
   }
-  return date.toLocaleString("en-IN", {
+  return `${date.toLocaleString("en-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -30,41 +30,50 @@ function formatRegistrationDate(dateValue) {
     minute: "2-digit",
     hour12: true,
     timeZone: "Asia/Kolkata",
-  });
+  })} IST`;
 }
 
-function resolvePaymentSummary(registrationFee, paymentStatus) {
-  const fee = Number(registrationFee) || 0;
+function resolvePaymentSummary(registration) {
+  const fee = Math.max(0, Number(registration?.registrationFee) || 0);
+  const paymentDateDisplay = formatPaymentDate(
+    registration?.paymentDate || registration?.createdAt
+  );
+
   if (fee <= 0) {
     return {
-      feeDisplay: "FREE",
-      totalDisplay: "FREE",
-      statusDisplay: "Not Applicable",
-      statusBg: "rgba(56, 189, 248, 0.14)",
-      statusColor: "#38bdf8",
-      statusBorder: "rgba(56, 189, 248, 0.4)",
+      isFree: true,
+      amountPaidDisplay: "FREE",
+      paymentIdDisplay: "N/A (Free Event)",
+      paymentDateDisplay,
+      statusBadge: "CONFIRMED",
+      statusDisplay: "Free Entry",
+      statusBg: "rgba(16, 185, 129, 0.16)",
+      statusColor: "#34d399",
+      statusBorder: "rgba(16, 185, 129, 0.45)",
+      confirmationLine:
+        "Your registration has been successfully confirmed.",
     };
   }
 
   const formattedAmount = `₹${fee.toLocaleString("en-IN")}`;
-  if (paymentStatus === "paid") {
-    return {
-      feeDisplay: formattedAmount,
-      totalDisplay: formattedAmount,
-      statusDisplay: "PAID",
-      statusBg: "rgba(16, 185, 129, 0.16)",
-      statusColor: "#34d399",
-      statusBorder: "rgba(16, 185, 129, 0.45)",
-    };
-  }
+  const paymentId =
+    typeof registration?.razorpayPaymentId === "string" &&
+    registration.razorpayPaymentId.trim()
+      ? registration.razorpayPaymentId.trim()
+      : "Verified";
 
   return {
-    feeDisplay: formattedAmount,
-    totalDisplay: formattedAmount,
-    statusDisplay: "Pending Payment",
-    statusBg: "rgba(245, 158, 11, 0.15)",
-    statusColor: "#fbbf24",
-    statusBorder: "rgba(245, 158, 11, 0.45)",
+    isFree: false,
+    amountPaidDisplay: formattedAmount,
+    paymentIdDisplay: paymentId,
+    paymentDateDisplay,
+    statusBadge: "PAID & CONFIRMED",
+    statusDisplay: "PAID",
+    statusBg: "rgba(16, 185, 129, 0.16)",
+    statusColor: "#34d399",
+    statusBorder: "rgba(16, 185, 129, 0.45)",
+    confirmationLine:
+      "Your registration and payment have been successfully confirmed.",
   };
 }
 
@@ -73,7 +82,8 @@ export function resolveReceiptRecipients(registration) {
   const seen = new Set();
 
   const addRecipient = (rawEmail, role) => {
-    const normalized = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
+    const normalized =
+      typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
     if (!normalized || seen.has(normalized)) return;
     seen.add(normalized);
     recipients.push({ email: normalized, role });
@@ -81,7 +91,9 @@ export function resolveReceiptRecipients(registration) {
 
   addRecipient(registration?.leader?.email, "leader");
 
-  const members = Array.isArray(registration?.members) ? registration.members : [];
+  const members = Array.isArray(registration?.members)
+    ? registration.members
+    : [];
   for (const member of members) {
     addRecipient(member?.email, "member");
   }
@@ -89,95 +101,25 @@ export function resolveReceiptRecipients(registration) {
   return recipients;
 }
 
-function renderDetailRow(label, value, accentColor = "#f8fafc") {
+function renderSummaryRow(label, value, accentColor = "#f8fafc") {
   return `
     <tr>
-      <td style="padding: 8px 0; border-bottom: 1px solid #1e293b; font-size: 12px; color: #94a3b8; width: 42%; vertical-align: top;">
+      <td style="padding: 9px 0; border-bottom: 1px solid #1e293b; font-size: 12px; color: #94a3b8; width: 42%; vertical-align: top;">
         ${escapeHtml(label)}
       </td>
-      <td style="padding: 8px 0; border-bottom: 1px solid #1e293b; font-size: 13px; color: ${accentColor}; font-weight: 600; text-align: right; word-break: break-word; vertical-align: top;">
+      <td style="padding: 9px 0; border-bottom: 1px solid #1e293b; font-size: 13px; color: ${accentColor}; font-weight: 600; text-align: right; word-break: break-word; vertical-align: top;">
         ${escapeHtml(value)}
       </td>
     </tr>
   `;
 }
 
-function renderMembersHtml(registration) {
-  const isTeam = registration.registrationType === "team";
-  const members = Array.isArray(registration.members) ? registration.members : [];
-
-  if (!isTeam) {
-    return `
-      <div style="margin-top: 24px;">
-        <div style="font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #38bdf8; font-weight: 700; margin-bottom: 10px;">
-          D. Individual Participant
-        </div>
-        <div style="background-color: #0b1222; border: 1px solid #1e293b; border-radius: 10px; padding: 14px 16px; font-size: 13px; line-height: 1.6; color: #cbd5e1;">
-          Registered as a solo participant (<strong style="color: #f8fafc;">${escapeHtml(registration.leader.name)}</strong>). No additional team members are required for this individual event.
-        </div>
-      </div>
-    `;
-  }
-
-  if (members.length === 0) {
-    return `
-      <div style="margin-top: 24px;">
-        <div style="font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #38bdf8; font-weight: 700; margin-bottom: 10px;">
-          D. Team Members
-        </div>
-        <div style="background-color: #0b1222; border: 1px solid #1e293b; border-radius: 10px; padding: 14px 16px; font-size: 13px; color: #cbd5e1;">
-          No additional team members listed.
-        </div>
-      </div>
-    `;
-  }
-
-  const memberCards = members
-    .map(
-      (member, index) => `
-      <div style="background-color: #0b1222; border: 1px solid #1e293b; border-radius: 10px; padding: 14px 16px; margin-bottom: 10px;">
-        <div style="font-size: 12px; font-weight: 700; color: #a78bfa; margin-bottom: 8px; letter-spacing: 0.04em;">
-          MEMBER #${index + 1} · ${escapeHtml(member.name)}
-        </div>
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse: collapse;">
-          ${renderDetailRow("Full Name", member.name)}
-          ${renderDetailRow("Email Address", member.email)}
-          ${renderDetailRow("Phone Number", member.phone)}
-          ${renderDetailRow("College Name", member.collegeName)}
-          ${renderDetailRow("Branch / Course", member.branch)}
-          ${renderDetailRow("Academic Year", member.year)}
-        </table>
-      </div>
-    `
-    )
-    .join("");
-
-  return `
-    <div style="margin-top: 24px;">
-      <div style="font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #38bdf8; font-weight: 700; margin-bottom: 10px;">
-        D. Team Members (${members.length})
-      </div>
-      ${memberCards}
-    </div>
-  `;
-}
-
 export function buildRegistrationReceiptEmail(registration) {
-  const regNumber = registration.registrationNumber || "N/A";
-  const eventName = registration.eventName || "TECHITHON'27 Event";
-  const eventCategory = registration.eventCategory || "Competition";
-  const registrationTypeLabel =
-    registration.registrationType === "team" ? "Team" : "Individual";
-  const teamName = registration.teamName?.trim() || "";
-  const formattedDate = formatRegistrationDate(registration.createdAt);
-  const payment = resolvePaymentSummary(
-    registration.registrationFee,
-    registration.paymentStatus
-  );
-  const supportEmail =
-    process.env.SUPPORT_EMAIL?.trim() ||
-    process.env.EMAIL_USER?.trim() ||
-    "techithon.support@atharvacoe.ac.in";
+  const regNumber = registration?.registrationNumber || "N/A";
+  const eventName = registration?.eventName || "TECHITHON'27 Event";
+  const teamName = registration?.teamName?.trim() || "";
+  const leaderName = registration?.leader?.name?.trim() || "Participant";
+  const payment = resolvePaymentSummary(registration);
 
   const subject = sanitizeHeaderText(
     `Registration Confirmed | ${eventName} | TECHITHON'27`
@@ -194,31 +136,26 @@ export function buildRegistrationReceiptEmail(registration) {
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #060913; padding: 24px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 640px; width: 100%; background-color: #0f172a; border: 1px solid #1e293b; border-radius: 16px; overflow: hidden;">
-          <!-- Top Accent Bar -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 560px; width: 100%; background-color: #0f172a; border: 1px solid #1e293b; border-radius: 16px; overflow: hidden;">
           <tr>
             <td style="height: 4px; background: linear-gradient(90deg, #00f0ff 0%, #38bdf8 50%, #7c3aed 100%); font-size: 0; line-height: 0;">&nbsp;</td>
           </tr>
 
-          <!-- A. Header -->
           <tr>
-            <td style="padding: 24px 24px 20px 24px; background: linear-gradient(180deg, #111c36 0%, #0f172a 100%); border-bottom: 1px solid #1e293b;">
+            <td style="padding: 22px 24px 18px 24px; background: linear-gradient(180deg, #111c36 0%, #0f172a 100%); border-bottom: 1px solid #1e293b;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                 <tr>
                   <td style="vertical-align: top;">
-                    <div style="font-size: 22px; font-weight: 800; letter-spacing: 0.08em; color: #f8fafc;">
+                    <div style="font-size: 21px; font-weight: 800; letter-spacing: 0.08em; color: #f8fafc;">
                       TECHITHON<span style="color: #00f0ff;">'27</span>
                     </div>
-                    <div style="font-size: 13px; color: #94a3b8; margin-top: 3px;">
-                      TECHITHON'27 &ndash; Atharva University
-                    </div>
-                    <div style="font-size: 16px; font-weight: 700; color: #e2e8f0; margin-top: 12px;">
-                      Registration Confirmation
+                    <div style="font-size: 12px; color: #94a3b8; margin-top: 3px;">
+                      Atharva University &middot; Official Receipt
                     </div>
                   </td>
                   <td align="right" style="vertical-align: top;">
-                    <span style="display: inline-block; padding: 6px 12px; border-radius: 999px; background-color: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.45); color: #34d399; font-size: 11px; font-weight: 700; letter-spacing: 0.08em;">
-                      &#9679; CONFIRMED
+                    <span style="display: inline-block; padding: 5px 11px; border-radius: 999px; background-color: ${payment.statusBg}; border: 1px solid ${payment.statusBorder}; color: ${payment.statusColor}; font-size: 10px; font-weight: 700; letter-spacing: 0.08em;">
+                      &#9679; ${escapeHtml(payment.statusBadge)}
                     </span>
                   </td>
                 </tr>
@@ -226,73 +163,42 @@ export function buildRegistrationReceiptEmail(registration) {
             </td>
           </tr>
 
-          <!-- Body -->
           <tr>
-            <td style="padding: 24px;">
-              <p style="margin: 0 0 10px 0; font-size: 14px; line-height: 1.6; color: #f1f5f9;">
-                Congratulations! Your registration for <strong>TECHITHON'27</strong> has been successfully submitted.
-              </p>
-              <p style="margin: 0 0 22px 0; font-size: 13px; line-height: 1.6; color: #94a3b8;">
-                Please find your registration receipt below. Keep your registration number safe for future communication.
+            <td style="padding: 22px 24px;">
+              <div style="font-size: 16px; font-weight: 700; color: #f8fafc; margin-bottom: 6px;">
+                Thank you for registering for TECHITHON'27!
+              </div>
+              <p style="margin: 0 0 18px 0; font-size: 13px; line-height: 1.6; color: #cbd5e1;">
+                ${escapeHtml(payment.confirmationLine)}
               </p>
 
-              <!-- B. Registration Information -->
-              <div style="background-color: #0b1222; border: 1px solid #1e293b; border-radius: 12px; padding: 16px;">
-                <div style="font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #38bdf8; font-weight: 700; margin-bottom: 10px;">
-                  B. Registration Information
+              <!-- Registration Summary -->
+              <div style="background-color: #0b1222; border: 1px solid #1e293b; border-radius: 12px; padding: 14px 16px;">
+                <div style="font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #38bdf8; font-weight: 700; margin-bottom: 8px;">
+                  Registration Receipt
                 </div>
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse: collapse;">
-                  ${renderDetailRow("Registration Number", regNumber, "#00f0ff")}
-                  ${renderDetailRow("Event Name", eventName)}
-                  ${renderDetailRow("Event Category", eventCategory)}
-                  ${renderDetailRow("Registration Date", `${formattedDate} IST`)}
-                  ${renderDetailRow("Registration Type", registrationTypeLabel)}
-                  ${teamName ? renderDetailRow("Team Name", teamName, "#a78bfa") : ""}
-                  ${renderDetailRow("Total Participants", String(registration.teamSize))}
+                  ${renderSummaryRow("Registration Number", regNumber, "#00f0ff")}
+                  ${renderSummaryRow("Event Name", eventName)}
+                  ${teamName ? renderSummaryRow("Team Name", teamName, "#a78bfa") : ""}
+                  ${renderSummaryRow("Team Leader", leaderName)}
                 </table>
               </div>
 
-              <!-- C. Team Leader Details -->
-              <div style="margin-top: 20px; background-color: #0b1222; border: 1px solid #1e293b; border-radius: 12px; padding: 16px;">
-                <div style="font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #38bdf8; font-weight: 700; margin-bottom: 10px;">
-                  ${registration.registrationType === "team" ? "C. Team Leader Details" : "C. Participant Details"}
+              <!-- Payment Summary -->
+              <div style="margin-top: 16px; background-color: #0b1222; border: 1px solid #334155; border-radius: 12px; padding: 14px 16px;">
+                <div style="font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #a78bfa; font-weight: 700; margin-bottom: 8px;">
+                  Payment Summary
                 </div>
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse: collapse;">
-                  ${renderDetailRow("Full Name", registration.leader.name)}
-                  ${renderDetailRow("Email Address", registration.leader.email)}
-                  ${renderDetailRow("Phone Number", registration.leader.phone)}
-                  ${renderDetailRow("College Name", registration.leader.collegeName)}
-                  ${renderDetailRow("Branch / Course", registration.leader.branch)}
-                  ${renderDetailRow("Academic Year", registration.leader.year)}
-                </table>
-              </div>
-
-              <!-- D. Team Members / Individual Participant -->
-              ${renderMembersHtml(registration)}
-
-              <!-- E. Payment Summary -->
-              <div style="margin-top: 22px; background-color: #0b1222; border: 1px solid #334155; border-radius: 12px; padding: 16px;">
-                <div style="font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #a78bfa; font-weight: 700; margin-bottom: 10px;">
-                  E. Payment Summary
-                </div>
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse: collapse;">
-                  ${renderDetailRow("Registration Fee", payment.feeDisplay)}
+                  ${renderSummaryRow("Amount Paid", payment.amountPaidDisplay, "#00f0ff")}
+                  ${renderSummaryRow("Payment ID", payment.paymentIdDisplay)}
                   <tr>
-                    <td style="padding: 8px 0; border-bottom: 1px solid #1e293b; font-size: 12px; color: #94a3b8;">
-                      Payment Status
+                    <td style="padding: 9px 0 2px 0; font-size: 12px; color: #94a3b8; width: 42%; vertical-align: top;">
+                      Payment Date
                     </td>
-                    <td style="padding: 8px 0; border-bottom: 1px solid #1e293b; text-align: right;">
-                      <span style="display: inline-block; padding: 3px 10px; border-radius: 999px; background-color: ${payment.statusBg}; border: 1px solid ${payment.statusBorder}; color: ${payment.statusColor}; font-size: 11px; font-weight: 700;">
-                        ${escapeHtml(payment.statusDisplay)}
-                      </span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td style="padding: 12px 0 2px 0; font-size: 13px; font-weight: 700; color: #f8fafc;">
-                      Total Amount
-                    </td>
-                    <td style="padding: 12px 0 2px 0; font-size: 16px; font-weight: 800; color: #00f0ff; text-align: right;">
-                      ${escapeHtml(payment.totalDisplay)}
+                    <td style="padding: 9px 0 2px 0; font-size: 13px; color: #f8fafc; font-weight: 600; text-align: right; word-break: break-word; vertical-align: top;">
+                      ${escapeHtml(payment.paymentDateDisplay)}
                     </td>
                   </tr>
                 </table>
@@ -300,20 +206,13 @@ export function buildRegistrationReceiptEmail(registration) {
             </td>
           </tr>
 
-          <!-- F. Footer -->
           <tr>
-            <td style="padding: 20px 24px 24px 24px; background-color: #090f1d; border-top: 1px solid #1e293b; text-align: center;">
-              <div style="font-size: 13px; font-weight: 600; color: #f1f5f9;">
-                Thank you for registering for TECHITHON'27!
+            <td style="padding: 16px 24px 20px 24px; background-color: #090f1d; border-top: 1px solid #1e293b; text-align: center;">
+              <div style="font-size: 12px; color: #cbd5e1;">
+                Keep your registration number (<strong style="color: #00f0ff;">${escapeHtml(regNumber)}</strong>) handy for event check-in.
               </div>
-              <div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">
-                Atharva University &middot; Atharva College of Engineering, Malad West, Mumbai
-              </div>
-              <div style="font-size: 12px; color: #cbd5e1; margin-top: 10px;">
-                Please keep your registration number (<strong style="color: #00f0ff;">${escapeHtml(regNumber)}</strong>) safe for check-in and future reference.
-              </div>
-              <div style="font-size: 11px; color: #64748b; margin-top: 10px;">
-                Need help? Contact event support at ${escapeHtml(supportEmail)}
+              <div style="font-size: 11px; color: #64748b; margin-top: 6px;">
+                TECHITHON'27 &middot; Atharva College of Engineering, Mumbai
               </div>
             </td>
           </tr>
@@ -324,51 +223,26 @@ export function buildRegistrationReceiptEmail(registration) {
 </body>
 </html>`;
 
-  const membersText =
-    registration.registrationType === "team"
-      ? (registration.members || [])
-          .map(
-            (m, i) =>
-              `  Member #${i + 1}: ${m.name} | ${m.email} | ${m.phone} | ${m.collegeName} | ${m.branch} | ${m.year}`
-          )
-          .join("\n") || "  No additional members."
-      : `  Individual Participant: ${registration.leader.name}`;
-
   const text = [
-    `TECHITHON'27 - Atharva University`,
-    `Registration Confirmation [CONFIRMED]`,
-    ``,
-    `Congratulations! Your registration for TECHITHON'27 has been successfully submitted.`,
-    `Please find your registration receipt below. Keep your registration number safe for future communication.`,
-    ``,
-    `REGISTRATION INFORMATION`,
-    `- Registration Number: ${regNumber}`,
-    `- Event Name: ${eventName}`,
-    `- Event Category: ${eventCategory}`,
-    `- Registration Date: ${formattedDate} IST`,
-    `- Registration Type: ${registrationTypeLabel}`,
-    ...(teamName ? [`- Team Name: ${teamName}`] : []),
-    `- Total Participants: ${registration.teamSize}`,
-    ``,
-    `${registration.registrationType === "team" ? "TEAM LEADER DETAILS" : "PARTICIPANT DETAILS"}`,
-    `- Full Name: ${registration.leader.name}`,
-    `- Email Address: ${registration.leader.email}`,
-    `- Phone Number: ${registration.leader.phone}`,
-    `- College Name: ${registration.leader.collegeName}`,
-    `- Branch / Course: ${registration.leader.branch}`,
-    `- Academic Year: ${registration.leader.year}`,
-    ``,
-    `${registration.registrationType === "team" ? "TEAM MEMBERS" : "INDIVIDUAL PARTICIPANT"}`,
-    membersText,
-    ``,
-    `PAYMENT SUMMARY`,
-    `- Registration Fee: ${payment.feeDisplay}`,
-    `- Payment Status: ${payment.statusDisplay}`,
-    `- Total Amount: ${payment.totalDisplay}`,
+    `TECHITHON'27 - Official Registration Receipt`,
     ``,
     `Thank you for registering for TECHITHON'27!`,
-    `Atharva University / Atharva College of Engineering`,
-    `Support: ${supportEmail}`,
+    payment.confirmationLine,
+    ``,
+    `REGISTRATION DETAILS`,
+    `- Registration Number: ${regNumber}`,
+    `- Event Name: ${eventName}`,
+    ...(teamName ? [`- Team Name: ${teamName}`] : []),
+    `- Team Leader: ${leaderName}`,
+    ``,
+    `PAYMENT SUMMARY`,
+    `- Status: ${payment.statusDisplay}`,
+    `- Amount Paid: ${payment.amountPaidDisplay}`,
+    `- Payment ID: ${payment.paymentIdDisplay}`,
+    `- Payment Date: ${payment.paymentDateDisplay}`,
+    ``,
+    `Keep your registration number (${regNumber}) handy for check-in.`,
+    `TECHITHON'27 - Atharva University / Atharva College of Engineering, Mumbai`,
   ].join("\n");
 
   return { subject, html, text };

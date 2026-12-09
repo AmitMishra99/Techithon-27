@@ -177,8 +177,22 @@ const registrationSchema = new mongoose.Schema(
     },
     paymentStatus: {
       type: String,
-      enum: ["not_applicable", "pending", "paid"],
+      enum: ["not_applicable", "pending", "paid", "failed"],
       default: "not_applicable",
+    },
+    razorpayOrderId: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    razorpayPaymentId: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    paymentDate: {
+      type: Date,
+      default: null,
     },
     registrationStatus: {
       type: String,
