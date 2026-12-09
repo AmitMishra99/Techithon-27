@@ -59,7 +59,7 @@ function localBackendProxyPlugin(): Plugin {
 export default defineConfig(() => {
   const frontendDir = import.meta.dirname;
   const repoRoot = path.resolve(frontendDir, '..');
-  const distDir = path.resolve(repoRoot, 'dist');
+  const distDir = path.resolve(frontendDir, 'dist');
   const envDir = fs.existsSync(path.resolve(frontendDir, '.env')) ? frontendDir : repoRoot;
 
   return {
