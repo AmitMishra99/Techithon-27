@@ -5,9 +5,11 @@ import Payment from "../models/Payment.js";
 import Registration from "../models/Registration.js";
 import {
   getRazorpayClient,
+  getRazorpayDiagnostics,
   getRazorpayKeyId,
   isRazorpayConfigured,
   isRazorpayWebhookConfigured,
+  normalizeRazorpayApiError,
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature,
 } from "../config/razorpay.js";
@@ -77,6 +79,7 @@ export function createPaymentController(overrides = {}) {
     PaymentModel: overrides.PaymentModel || Payment,
     RegistrationModel: overrides.RegistrationModel || Registration,
     getClient: overrides.getClient || getRazorpayClient,
+    getDiagnostics: overrides.getDiagnostics || getRazorpayDiagnostics,
     getKeyId: overrides.getKeyId || getRazorpayKeyId,
     isConfigured: overrides.isConfigured || isRazorpayConfigured,
     isWebhookConfigured:
@@ -302,6 +305,13 @@ export function createPaymentController(overrides = {}) {
       }
 
       const amountPaise = Math.round(authoritativeFee * 100);
+      if (amountPaise < 100) {
+        return res.status(400).json({
+          success: false,
+          message: "Order amount must be at least ₹1 for online payment",
+        });
+      }
+
       const uniqueSuffix = `${Date.now().toString(36)}-${crypto
         .randomBytes(2)
         .toString("hex")}`;
@@ -310,16 +320,72 @@ export function createPaymentController(overrides = {}) {
         40
       );
 
-      const razorpayOrder = await razorpayClient.orders.create({
-        amount: amountPaise,
-        currency: "INR",
-        receipt,
-        notes: {
-          registrationId: String(registration._id),
-          registrationNumber: registration.registrationNumber,
-          eventId: String(event._id),
-        },
-      });
+      let razorpayOrder;
+      try {
+        razorpayOrder = await razorpayClient.orders.create({
+          amount: amountPaise,
+          currency: "INR",
+          receipt,
+          notes: {
+            registrationId: String(registration._id),
+            registrationNumber: registration.registrationNumber,
+            eventId: String(event._id),
+          },
+        });
+      } catch (razorpayRawError) {
+        const apiError = normalizeRazorpayApiError(razorpayRawError);
+        const diagnostics = deps.getDiagnostics();
+        console.error("Razorpay create-order API error:", {
+          statusCode: apiError.statusCode,
+          code: apiError.code,
+          description: apiError.description,
+          reason: apiError.reason || undefined,
+          source: apiError.source || undefined,
+          step: apiError.step || undefined,
+          field: apiError.field || undefined,
+          mode: diagnostics.mode,
+          keyIdMasked: diagnostics.keyIdMasked,
+          configIssues:
+            diagnostics.issues.length > 0 ? diagnostics.issues : undefined,
+          probableCause: apiError.probableCause || undefined,
+        });
+
+        if (apiError.isAuthOrAccessError) {
+          return res.status(502).json({
+            success: false,
+            code: apiError.isAccessDenied
+              ? "RAZORPAY_ACCESS_DENIED"
+              : "RAZORPAY_AUTH_FAILED",
+            message:
+              "Payment gateway authentication failed. Please contact the organizers or verify Razorpay Test Mode credentials.",
+          });
+        }
+
+        if (apiError.statusCode === 400) {
+          return res.status(400).json({
+            success: false,
+            code: apiError.code || "RAZORPAY_BAD_REQUEST",
+            message:
+              apiError.description ||
+              "Invalid payment order request parameters.",
+          });
+        }
+
+        return res.status(502).json({
+          success: false,
+          code: "RAZORPAY_UPSTREAM_ERROR",
+          message: "Unable to initiate payment right now. Please try again.",
+        });
+      }
+
+      if (!razorpayOrder?.id) {
+        console.error("Razorpay create-order returned response without order id");
+        return res.status(502).json({
+          success: false,
+          code: "RAZORPAY_INVALID_RESPONSE",
+          message: "Unable to initiate payment right now. Please try again.",
+        });
+      }
 
       await deps.PaymentModel.create({
         registrationId: registration._id,
@@ -357,9 +423,8 @@ export function createPaymentController(overrides = {}) {
         registration: formatRegistrationResponse(updatedRegistration),
       });
     } catch (error) {
-      const safeMessage =
-        error?.error?.description || error?.message || "Unknown order creation error";
-      console.error("Failed to create payment order:", safeMessage);
+      const apiError = normalizeRazorpayApiError(error);
+      console.error("Failed to create payment order:", apiError.description);
       return res.status(500).json({
         success: false,
         message: "Unable to initiate payment right now. Please try again.",

@@ -7,6 +7,7 @@ import mongoose from "mongoose";
 import { closeDB, connectDB } from "./config/db.js";
 import { validateBackendEnv } from "./config/env.js";
 import { verifyMailerConnection } from "./config/mailer.js";
+import { verifyRazorpayConnection } from "./config/razorpay.js";
 import { seedEventsIfEmpty } from "./data/eventsSeed.js";
 import { seedSponsorsIfEmpty } from "./data/sponsorsSeed.js";
 import { createRateLimiter } from "./middleware/rateLimit.js";
@@ -196,6 +197,7 @@ const startServer = async () => {
   await seedEventsIfEmpty();
   await seedSponsorsIfEmpty();
   void verifyMailerConnection();
+  void verifyRazorpayConnection();
 
   const app = createApp();
   const server = app.listen(envStatus.port, () => {

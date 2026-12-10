@@ -4,6 +4,11 @@ import { describe, it } from "node:test";
 import { connectDB } from "../config/db.js";
 import { validateBackendEnv } from "../config/env.js";
 import {
+  getRazorpayClient,
+  getRazorpayDiagnostics,
+  normalizeRazorpayApiError,
+  readRazorpayConfig,
+  verifyRazorpayConnection,
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature,
 } from "../config/razorpay.js";
@@ -1311,5 +1316,201 @@ describe("TECHITHON'27 Backend Complete Audit Test Suite", () => {
       server.close();
     }
   });
+
+  it("21. Razorpay Test Mode credential sanitization, SDK cache refresh, Access Denied error normalization, and create-order error handling", async () => {
+    // Sanitization strips accidental wrapping quotes/newlines/spaces from Render env vars
+    const dirtyEnv = {
+      RAZORPAY_KEY_ID: ' "rzp_test_1234567890abcd"\n',
+      RAZORPAY_KEY_SECRET: "'secret_alpha_1234567890'\r\n",
+      RAZORPAY_WEBHOOK_SECRET: ' "whsec_test_123456" ',
+    };
+    const cleaned = readRazorpayConfig(dirtyEnv);
+    assert.equal(cleaned.keyId, "rzp_test_1234567890abcd");
+    assert.equal(cleaned.keySecret, "secret_alpha_1234567890");
+    assert.equal(cleaned.webhookSecret, "whsec_test_123456");
+    assert.equal(cleaned.rawKeyIdHadNoise, true);
+    assert.equal(cleaned.rawKeySecretHadNoise, true);
+
+    const dirtyDiag = getRazorpayDiagnostics(dirtyEnv);
+    assert.equal(dirtyDiag.mode, "test");
+    assert.equal(dirtyDiag.hasBlockingConfigError, false);
+    assert.ok(!JSON.stringify(dirtyDiag).includes("secret_alpha_1234567890"));
+
+    // Detect swapped or invalid-prefix credentials without exposing secret
+    const swappedDiag = getRazorpayDiagnostics({
+      RAZORPAY_KEY_ID: "not_a_key_id",
+      RAZORPAY_KEY_SECRET: "rzp_test_swapped123456",
+    });
+    assert.equal(swappedDiag.mode, "invalid");
+    assert.equal(swappedDiag.hasBlockingConfigError, true);
+    assert.ok(swappedDiag.issues.some((i) => i.includes("rzp_test_")));
+    assert.ok(swappedDiag.issues.some((i) => i.includes("swapped")));
+
+    const envWarnCheck = validateBackendEnv({
+      MONGO_URI: "mongodb://localhost/test",
+      RAZORPAY_KEY_ID: "merchant_id_123",
+      RAZORPAY_KEY_SECRET: "rzp_test_wrong_place",
+    });
+    assert.ok(
+      envWarnCheck.warnings.some((w) => w.includes("Razorpay configuration"))
+    );
+
+    // SDK client cache refreshes even if secret changes with identical length
+    const prevKeyId = process.env.RAZORPAY_KEY_ID;
+    const prevKeySecret = process.env.RAZORPAY_KEY_SECRET;
+    try {
+      process.env.RAZORPAY_KEY_ID = "rzp_test_cachecheck001";
+      process.env.RAZORPAY_KEY_SECRET = "secret_aaaa_1111_2222";
+      const clientA = getRazorpayClient();
+      assert.ok(clientA);
+      assert.equal(clientA.key_id, "rzp_test_cachecheck001");
+      assert.equal(clientA.key_secret, "secret_aaaa_1111_2222");
+
+      process.env.RAZORPAY_KEY_SECRET = "secret_bbbb_3333_4444";
+      assert.equal(
+        "secret_aaaa_1111_2222".length,
+        "secret_bbbb_3333_4444".length
+      );
+      const clientB = getRazorpayClient();
+      assert.notEqual(clientB, clientA);
+      assert.equal(clientB.key_secret, "secret_bbbb_3333_4444");
+
+      // Interceptor converts non-JSON 403 Access Denied HTML/text without dropping body
+      const rejected = await clientB.api.rq.interceptors.response.handlers[0]
+        .rejected({
+          response: {
+            status: 403,
+            data: "<HTML><HEAD><TITLE>Access Denied</TITLE></HEAD><BODY>Access Denied</BODY></HTML>",
+          },
+        })
+        .catch((err) => err);
+      const normalizedWaf = normalizeRazorpayApiError(rejected);
+      assert.equal(normalizedWaf.statusCode, 403);
+      assert.equal(normalizedWaf.code, "ACCESS_DENIED");
+      assert.equal(normalizedWaf.isAccessDenied, true);
+      assert.ok(normalizedWaf.description.includes("Access Denied"));
+    } finally {
+      if (prevKeyId === undefined) delete process.env.RAZORPAY_KEY_ID;
+      else process.env.RAZORPAY_KEY_ID = prevKeyId;
+      if (prevKeySecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+      else process.env.RAZORPAY_KEY_SECRET = prevKeySecret;
+    }
+
+    // Standard Razorpay JSON 403 Access Denied error normalization
+    const api403 = normalizeRazorpayApiError({
+      statusCode: 403,
+      error: {
+        code: "BAD_REQUEST_ERROR",
+        description: "Access Denied",
+        reason: "invalid_permissions",
+      },
+    });
+    assert.equal(api403.statusCode, 403);
+    assert.equal(api403.isAccessDenied, true);
+    assert.equal(api403.isAuthOrAccessError, true);
+    assert.ok(api403.probableCause.includes("RAZORPAY_KEY_ID"));
+
+    // Startup verification reports structured 403 error clearly when Razorpay rejects orders API
+    const verifyRes = await verifyRazorpayConnection({
+      env: {
+        RAZORPAY_KEY_ID: "rzp_test_verify00001",
+        RAZORPAY_KEY_SECRET: "secret_verify_1234567890",
+      },
+      client: {
+        orders: {
+          async all() {
+            throw {
+              statusCode: 403,
+              error: {
+                code: "BAD_REQUEST_ERROR",
+                description: "Access Denied",
+              },
+            };
+          },
+        },
+      },
+      checkLiveApi: true,
+    });
+    assert.equal(verifyRes.ok, false);
+    assert.equal(verifyRes.apiError.isAccessDenied, true);
+
+    // Controller createOrder maps Razorpay 403 Access Denied cleanly to 502 RAZORPAY_ACCESS_DENIED without creating orphan Payment docs
+    const db = makeInMemoryModels([
+      {
+        _id: "65f000000000000000000088",
+        title: "Paid Test Event",
+        category: "Software",
+        registrationType: "individual",
+        minTeamSize: 1,
+        maxTeamSize: 1,
+        registrationFee: 250,
+        isActive: true,
+        registrationDeadline: new Date(Date.now() + 86400000),
+      },
+    ]);
+    await db.RegistrationModel.create({
+      registrationNumber: "TECH27-REG-0888",
+      eventId: "65f000000000000000000088",
+      eventName: "Paid Test Event",
+      eventCategory: "Software",
+      registrationType: "individual",
+      teamName: "",
+      leader: {
+        userId: "uid_pay_test",
+        name: "Riya",
+        email: "riya@ace.edu",
+        phone: "9876543210",
+        collegeName: "ACE",
+        branch: "CS",
+        year: "TE",
+      },
+      members: [],
+      teamSize: 1,
+      registrationFee: 250,
+      paymentStatus: "pending",
+      registrationStatus: "submitted",
+    });
+
+    const deniedCtrl = createPaymentController({
+      EventModel: db.EventModel,
+      PaymentModel: db.PaymentModel,
+      RegistrationModel: db.RegistrationModel,
+      getClient: () => ({
+        orders: {
+          async create() {
+            throw {
+              statusCode: 403,
+              error: {
+                code: "BAD_REQUEST_ERROR",
+                description: "Access Denied",
+              },
+            };
+          },
+        },
+      }),
+      getDiagnostics: () => ({
+        mode: "test",
+        keyIdMasked: "rzp_test_****1234",
+        issues: [],
+      }),
+      getKeyId: () => "rzp_test_12345678901234",
+      isConfigured: () => true,
+      isValidObjectId: () => true,
+    });
+
+    const deniedRes = makeRes();
+    await deniedCtrl.createOrder(
+      {
+        user: { uid: "uid_pay_test" },
+        body: { registrationId: db.registrations[0]._id },
+      },
+      deniedRes
+    );
+    assert.equal(deniedRes.statusCode, 502);
+    assert.equal(deniedRes.body.success, false);
+    assert.equal(deniedRes.body.code, "RAZORPAY_ACCESS_DENIED");
+    assert.equal(db.payments.length, 0);
+  });
 });
+
 

@@ -1,3 +1,5 @@
+import { getRazorpayDiagnostics } from "./razorpay.js";
+
 export function validateBackendEnv(env = process.env) {
   const missingRequired = [];
   const warnings = [];
@@ -26,14 +28,16 @@ export function validateBackendEnv(env = process.env) {
     warnings.push("Firebase Admin environment variables are incomplete");
   }
 
-  if (
-    !env.RAZORPAY_KEY_ID?.trim() ||
-    !env.RAZORPAY_KEY_SECRET?.trim()
-  ) {
+  const razorpayDiagnostics = getRazorpayDiagnostics(env);
+  if (!razorpayDiagnostics.configured) {
     warnings.push("Razorpay API credentials are incomplete");
+  } else {
+    for (const issue of razorpayDiagnostics.issues) {
+      warnings.push(`Razorpay configuration: ${issue}`);
+    }
   }
 
-  if (!env.RAZORPAY_WEBHOOK_SECRET?.trim()) {
+  if (!razorpayDiagnostics.webhookConfigured) {
     warnings.push("RAZORPAY_WEBHOOK_SECRET is not configured");
   }
 
