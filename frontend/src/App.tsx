@@ -14,6 +14,7 @@ import { ScheduleSection } from './components/ScheduleSection';
 import { SponsorsSection } from './components/SponsorsSection';
 import { type EventCategoryItem } from './data/festivalData';
 import { useMyRegistrations } from './utils/useMyRegistrations';
+import { useGsapScroll } from './utils/useGsapScroll';
 
 export default function App() {
   const [showLoader, setShowLoader] = useState(true);
@@ -22,6 +23,8 @@ export default function App() {
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const { registrationsByEventId, upsertRegistration, refreshRegistrations } =
     useMyRegistrations();
+
+  useGsapScroll();
 
   useEffect(() => {
     const handleQuotaExceeded = () => setQuotaExceeded(true);

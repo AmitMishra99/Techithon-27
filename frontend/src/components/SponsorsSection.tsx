@@ -187,7 +187,7 @@ export function SponsorsSection() {
       className="max-w-7xl mx-auto px-4 sm:px-gutter-lg md:px-page-margin pb-12 md:pb-section"
     >
       <div className="rounded-xl bg-surface-container-low/90 backdrop-blur-md border border-outline-variant p-4 min-[380px]:p-5 sm:p-gutter-xl lg:p-section flex flex-col gap-6 sm:gap-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-gutter-sm sm:gap-gutter-md">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-gutter-sm sm:gap-gutter-md gsap-reveal-header">
           <div className="flex flex-col gap-gutter-xs">
             <span className="font-mono text-label-sm text-tertiary">
               OFFICIAL FESTIVAL SPONSORS · 2027
@@ -290,7 +290,7 @@ export function SponsorsSection() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-5 gap-3.5 sm:gap-4">
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-5 gap-3.5 sm:gap-4  gsap-card-container">
             {sponsors.map((sponsor) => (
               <SponsorCard key={sponsor.id} sponsor={sponsor} />
             ))}

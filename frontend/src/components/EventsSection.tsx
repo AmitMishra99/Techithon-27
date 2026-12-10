@@ -281,7 +281,7 @@ export function EventsSection({
       id="events"
       className="max-w-7xl mx-auto px-4 sm:px-gutter-lg md:px-page-margin py-12 md:py-section flex flex-col gap-gutter-lg md:gap-gutter-xl"
     >
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-gutter-md lg:gap-gutter-lg">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-gutter-md lg:gap-gutter-lg gsap-reveal-header">
         <div className="flex flex-col gap-gutter-sm">
           <span className="font-mono text-label-sm text-secondary">
             TECHITHON &apos;27 · ACTIVE COMPETITIONS
@@ -448,7 +448,7 @@ export function EventsSection({
       ) : (
         <div
           id="events-grid"
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 items-stretch gap-5 sm:gap-gutter-lg"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 items-stretch gap-5 sm:gap-gutter-lg gsap-card-container"
         >
           {filteredEvents.map((event) => {
             const styles = CARD_ACCENT_MAP[event.accent];

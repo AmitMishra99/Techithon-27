@@ -178,7 +178,7 @@ export function ScheduleSection() {
       className="max-w-7xl mx-auto px-4 sm:px-gutter-lg md:px-page-margin pb-12 md:pb-section"
     >
       <div className="rounded-xl bg-surface-container-low/90 backdrop-blur-md border border-outline-variant p-4 min-[380px]:p-5 sm:p-gutter-xl lg:p-section flex flex-col gap-6 sm:gap-8">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md gsap-reveal-header">
           <div className="flex flex-col gap-gutter-xs">
             <span className="font-mono text-label-sm text-primary">
               OPERATIONAL TIMELINE · MAR 18–20
@@ -201,7 +201,7 @@ export function ScheduleSection() {
         <div
           ref={containerRef}
           id="timeline-container"
-          className="relative pl-10 sm:pl-14 md:pl-16 flex flex-col gap-6 sm:gap-7"
+          className="relative pl-10 sm:pl-14 md:pl-16 flex flex-col gap-6 sm:gap-7 gsap-card-container"
         >
           {/* Straight Scroll-Drawn Dashed Navigation Line + Arrowhead */}
           {metrics.width > 0 && (

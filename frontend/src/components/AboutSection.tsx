@@ -101,7 +101,7 @@ export function AboutSection() {
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-gutter-lg md:px-page-margin flex flex-col gap-12 md:gap-section">
         {/* Section Header + Properly Aligned Circular Institutional Badges */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center gsap-reveal-header">
           <div className="lg:col-span-7 flex flex-col gap-gutter-sm sm:gap-gutter-md">
             <div className="flex items-center gap-gutter-sm">
               <span className="material-symbols-outlined text-primary" aria-hidden="true">
@@ -154,7 +154,7 @@ export function AboutSection() {
           </div>
         </div>
 
-        <div ref={containerRef} id="about-achievements" className="flex flex-col gap-12 md:gap-section">
+        <div ref={containerRef} id="about-achievements" className="flex flex-col gap-12 md:gap-section gsap-card-container">
           {ABOUT_PAIRS.map((pair) => {
             const accent = ACCENT_STYLES[pair.accent];
             const imageFailed = failedImages[pair.id];
