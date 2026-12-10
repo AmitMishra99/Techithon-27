@@ -83,7 +83,7 @@ export default function App() {
         <Navbar />
 
         <main className="flex-1">
-          <HeroSection />
+          <HeroSection isLoaded={!showLoader} />
           <AboutSection />
           <EventsSection
             registrationsByEventId={registrationsByEventId}
