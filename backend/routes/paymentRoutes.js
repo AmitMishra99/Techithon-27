@@ -4,12 +4,25 @@ import {
   recordPaymentFailure,
   verifyPayment,
 } from "../controllers/paymentController.js";
-import { verifyFirebaseToken } from "../middleware/authMiddleware.js";
+import {
+  requireVerifiedEmail,
+  verifyFirebaseToken,
+} from "../middleware/authMiddleware.js";
 
 const router = Router();
 
-router.post("/create-order", verifyFirebaseToken, createOrder);
-router.post("/verify", verifyFirebaseToken, verifyPayment);
-router.post("/failure", verifyFirebaseToken, recordPaymentFailure);
+router.post(
+  "/create-order",
+  verifyFirebaseToken,
+  requireVerifiedEmail,
+  createOrder
+);
+router.post("/verify", verifyFirebaseToken, requireVerifiedEmail, verifyPayment);
+router.post(
+  "/failure",
+  verifyFirebaseToken,
+  requireVerifiedEmail,
+  recordPaymentFailure
+);
 
 export default router;

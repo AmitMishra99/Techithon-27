@@ -165,6 +165,15 @@ export function createRegistrationController(overrides = {}) {
         });
       }
 
+      if (req.user?.emailVerified === false) {
+        return res.status(403).json({
+          success: false,
+          code: "EMAIL_NOT_VERIFIED",
+          message:
+            "Please verify your email address before registering for events.",
+        });
+      }
+
       if (!verifiedEmail) {
         return res.status(400).json({
           success: false,

@@ -41,7 +41,7 @@ export function isPendingPaymentRegistration(
 }
 
 export function useMyRegistrations() {
-  const { user, authReady } = useAuth();
+  const { user, authReady, needsEmailVerification } = useAuth();
   const [registrationsByEventId, setRegistrationsByEventId] = useState<
     Record<string, UserRegistrationSummary>
   >({});
@@ -49,7 +49,7 @@ export function useMyRegistrations() {
 
   const fetchMyRegistrations = useCallback(
     async (signal?: AbortSignal) => {
-      if (!user) {
+      if (!user || needsEmailVerification) {
         setRegistrationsByEventId({});
         return;
       }
@@ -100,14 +100,14 @@ export function useMyRegistrations() {
         // Non-blocking: keep UI usable if offline or aborted
       }
     },
-    [user],
+    [user, needsEmailVerification],
   );
 
   useEffect(() => {
     activeUidRef.current = user?.uid ?? null;
     if (!authReady) return;
 
-    if (!user) {
+    if (!user || needsEmailVerification) {
       setRegistrationsByEventId({});
       return;
     }
@@ -115,7 +115,7 @@ export function useMyRegistrations() {
     const controller = new AbortController();
     void fetchMyRegistrations(controller.signal);
     return () => controller.abort();
-  }, [authReady, user, fetchMyRegistrations]);
+  }, [authReady, user, needsEmailVerification, fetchMyRegistrations]);
 
   const upsertRegistration = useCallback((registration: UserRegistrationSummary) => {
     if (!registration.eventId) return;

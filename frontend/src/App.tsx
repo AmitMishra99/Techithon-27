@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AuthModal } from './auth';
 import { AboutSection } from './components/AboutSection';
 import { CyberCursor } from './components/CyberCursor';
 import { CyberScene } from './components/CyberScene';
@@ -114,6 +115,7 @@ export default function App() {
         onRefreshRegistrations={refreshRegistrations}
         onClose={handleCloseRegistration}
       />
+      <AuthModal />
     </>
   );
 }

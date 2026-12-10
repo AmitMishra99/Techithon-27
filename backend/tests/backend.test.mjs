@@ -19,6 +19,7 @@ import { createRegistrationController } from "../controllers/registrationControl
 import { createSponsorController } from "../controllers/sponsorController.js";
 import {
   createRequireAdmin,
+  createRequireVerifiedEmail,
   createVerifyFirebaseToken,
 } from "../middleware/authMiddleware.js";
 import { createRateLimiter } from "../middleware/rateLimit.js";
@@ -1526,6 +1527,134 @@ describe("TECHITHON'27 Backend Complete Audit Test Suite", () => {
     assert.equal(deniedRes.body.code, "RAZORPAY_ACCESS_DENIED");
     assert.equal(db.payments.length, 0);
   });
+
+  it("22. Email/Password auth sync, verification enforcement, admin role preservation, duplicate email conflict, and logout endpoint", async () => {
+    const db = makeInMemoryModels();
+    const authCtrl = createAuthController({ UserModel: db.UserModel });
+    const verifyMw = createVerifyFirebaseToken(() => ({
+      async verifyIdToken(token) {
+        if (token === "unverified_pw_token") {
+          return {
+            uid: "uid_pw_1",
+            email: "newuser@ace.edu",
+            email_verified: false,
+            name: "Priya Sharma",
+            firebase: { sign_in_provider: "password" },
+          };
+        }
+        return {
+          uid: "uid_pw_1",
+          email: "newuser@ace.edu",
+          email_verified: true,
+          name: "Priya Sharma",
+          firebase: { sign_in_provider: "password" },
+        };
+      },
+    }));
+    const verifiedEmailMw = createRequireVerifiedEmail();
+
+    // 1) Unverified Email/Password user can sync to MongoDB with emailVerified: false
+    const reqUnverified = {
+      headers: { authorization: "Bearer unverified_pw_token" },
+      body: { fullName: "Priya Sharma", role: "admin" },
+    };
+    let mwNext = false;
+    await verifyMw(reqUnverified, makeRes(), () => {
+      mwNext = true;
+    });
+    assert.equal(mwNext, true);
+    assert.equal(reqUnverified.user.emailVerified, false);
+
+    const syncUnverifiedRes = makeRes();
+    await authCtrl.syncUser(reqUnverified, syncUnverifiedRes);
+    assert.equal(syncUnverifiedRes.statusCode, 200);
+    assert.equal(syncUnverifiedRes.body.user.firebaseUid, "uid_pw_1");
+    assert.equal(syncUnverifiedRes.body.user.fullName, "Priya Sharma");
+    assert.equal(syncUnverifiedRes.body.user.authProvider, "password");
+    assert.equal(syncUnverifiedRes.body.user.emailVerified, false);
+    assert.equal(syncUnverifiedRes.body.user.role, "student");
+
+    // 2) Unverified user is blocked from protected student registration/payment routes (403 EMAIL_NOT_VERIFIED)
+    const blockedRes = makeRes();
+    let verifiedPassed = false;
+    verifiedEmailMw(reqUnverified, blockedRes, () => {
+      verifiedPassed = true;
+    });
+    assert.equal(verifiedPassed, false);
+    assert.equal(blockedRes.statusCode, 403);
+    assert.equal(blockedRes.body.code, "EMAIL_NOT_VERIFIED");
+
+    // 3) Verified Email/Password token passes requireVerifiedEmail and updates MongoDB emailVerified -> true
+    const reqVerified = {
+      headers: { authorization: "Bearer verified_pw_token" },
+      body: {},
+    };
+    await verifyMw(reqVerified, makeRes(), () => {});
+    assert.equal(reqVerified.user.emailVerified, true);
+
+    let allowedNext = false;
+    verifiedEmailMw(reqVerified, makeRes(), () => {
+      allowedNext = true;
+    });
+    assert.equal(allowedNext, true);
+
+    const syncVerifiedRes = makeRes();
+    await authCtrl.syncUser(reqVerified, syncVerifiedRes);
+    assert.equal(syncVerifiedRes.statusCode, 200);
+    assert.equal(syncVerifiedRes.body.user.emailVerified, true);
+    assert.equal(db.users.length, 1);
+
+    // 4) Existing admin role is NEVER overwritten to student on re-login/sync
+    db.users[0].role = "admin";
+    const adminSyncRes = makeRes();
+    await authCtrl.syncUser(reqVerified, adminSyncRes);
+    assert.equal(adminSyncRes.statusCode, 200);
+    assert.equal(adminSyncRes.body.user.role, "admin");
+
+    // 5) Duplicate email conflict from another UID returns 409 safely
+    const conflictCtrl = createAuthController({
+      UserModel: {
+        async findOneAndUpdate() {
+          const err = new Error("E11000 duplicate key error index: email_1");
+          err.code = 11000;
+          err.keyPattern = { email: 1 };
+          throw err;
+        },
+      },
+    });
+    const conflictRes = makeRes();
+    await conflictCtrl.syncUser(
+      {
+        user: {
+          uid: "uid_other",
+          email: "newuser@ace.edu",
+          emailVerified: true,
+          name: "Other",
+          firebase: { sign_in_provider: "password" },
+        },
+        body: {},
+      },
+      conflictRes
+    );
+    assert.equal(conflictRes.statusCode, 409);
+    assert.equal(conflictRes.body.code, "EMAIL_CONFLICT");
+
+    // 6) POST /api/auth/logout returns 200 cleanly
+    const app = createApp({ checkDbState: false });
+    const server = app.listen(0);
+    const port = server.address().port;
+    try {
+      const logoutRes = await fetch(`http://127.0.0.1:${port}/api/auth/logout`, {
+        method: "POST",
+      });
+      assert.equal(logoutRes.status, 200);
+      const logoutBody = await logoutRes.json();
+      assert.equal(logoutBody.success, true);
+    } finally {
+      server.close();
+    }
+  });
 });
+
 
 

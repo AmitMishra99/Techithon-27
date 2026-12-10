@@ -6,9 +6,11 @@ import {
   CreditCard,
   Loader2,
   LogIn,
+  MailCheck,
   Plus,
   RefreshCw,
   Trash2,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { useAuth } from '../auth';
@@ -128,7 +130,19 @@ export function EventRegistrationModal({
   onRefreshRegistrations,
   onClose,
 }: EventRegistrationModalProps) {
-  const { user, signingIn, authError, signIn, clearError } = useAuth();
+  const {
+    user,
+    signingIn,
+    authError,
+    needsEmailVerification,
+    authModalOpen,
+    openAuthModal,
+    signInWithGoogle,
+    refreshVerificationStatus,
+    resendVerificationEmail,
+    signOut,
+    clearError,
+  } = useAuth();
 
   const [teamName, setTeamName] = useState('');
   const [leaderName, setLeaderName] = useState('');
@@ -143,6 +157,7 @@ export function EventRegistrationModal({
   const [awaitingCheckout, setAwaitingCheckout] = useState(false);
   const [pendingPayment, setPendingPayment] = useState<PendingPaymentState | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [gateNotice, setGateNotice] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<RegistrationSuccessState | null>(null);
   const isMountedRef = useRef(true);
   const hydratedRegKeyRef = useRef<string | null>(null);
@@ -173,6 +188,7 @@ export function EventRegistrationModal({
     setVerifyingPayment(false);
     setAwaitingCheckout(false);
     setPaymentError(null);
+    setGateNotice(null);
     setPendingPayment(null);
     setConfirmation(null);
   }, [event?.id, user?.uid, clearError]);
@@ -246,7 +262,7 @@ export function EventRegistrationModal({
     document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !verifyingPayment && !awaitingCheckout) {
+      if (e.key === 'Escape' && !verifyingPayment && !awaitingCheckout && !authModalOpen) {
         onClose();
       }
     };
@@ -255,7 +271,7 @@ export function EventRegistrationModal({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [event, onClose, verifyingPayment, awaitingCheckout]);
+  }, [event, onClose, verifyingPayment, awaitingCheckout, authModalOpen]);
 
   if (!event) return null;
 
@@ -395,19 +411,26 @@ export function EventRegistrationModal({
         return;
       }
 
-      const idToken = await user.getIdToken();
-      const response = await apiFetch(`/api/registrations/${targetEventId}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          teamName: trimmedTeamName,
-          leader: trimmedLeader,
-          members: isIndividual ? [] : sanitizedMembers,
-        }),
-      });
+      const sendRegistration = async (forceRefresh: boolean) => {
+        const idToken = await user.getIdToken(forceRefresh);
+        return apiFetch(`/api/registrations/${targetEventId}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            teamName: trimmedTeamName,
+            leader: trimmedLeader,
+            members: isIndividual ? [] : sanitizedMembers,
+          }),
+        });
+      };
+
+      let response = await sendRegistration(false);
+      if (response.status === 401) {
+        response = await sendRegistration(true);
+      }
 
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
@@ -419,6 +442,7 @@ export function EventRegistrationModal({
         success?: boolean;
         offline?: boolean;
         requiresPayment?: boolean;
+        code?: string;
         message?: string;
         registration?: {
           registrationId: string;
@@ -439,6 +463,9 @@ export function EventRegistrationModal({
       }
 
       if (!response.ok || !payload.success || !payload.registration) {
+        if (response.status === 403 && payload.code === 'EMAIL_NOT_VERIFIED') {
+          void refreshVerificationStatus();
+        }
         if (response.status === 409) {
           onRefreshRegistrations?.();
         }
@@ -547,18 +574,24 @@ export function EventRegistrationModal({
     setPaymentError(null);
 
     try {
-      const idToken = await user.getIdToken();
+      const requestOrder = async (forceRefresh: boolean) => {
+        const idToken = await user.getIdToken(forceRefresh);
+        return apiFetch('/api/payments/create-order', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            registrationId: pending.registrationId,
+          }),
+        });
+      };
 
-      const orderResponse = await apiFetch('/api/payments/create-order', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          registrationId: pending.registrationId,
-        }),
-      });
+      let orderResponse = await requestOrder(false);
+      if (orderResponse.status === 401) {
+        orderResponse = await requestOrder(true);
+      }
 
       const contentType = orderResponse.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
@@ -568,6 +601,7 @@ export function EventRegistrationModal({
 
       const orderPayload = (await orderResponse.json()) as {
         success?: boolean;
+        code?: string;
         message?: string;
         order?: {
           orderId: string;
@@ -579,6 +613,9 @@ export function EventRegistrationModal({
       };
 
       if (!orderResponse.ok || !orderPayload.success || !orderPayload.order) {
+        if (orderResponse.status === 403 && orderPayload.code === 'EMAIL_NOT_VERIFIED') {
+          void refreshVerificationStatus();
+        }
         setPaymentError(
           orderPayload.message || 'Unable to create payment order. Please retry.',
         );
@@ -643,20 +680,27 @@ export function EventRegistrationModal({
           setPaymentError(null);
 
           try {
-            const freshToken = await user.getIdToken();
-            const verifyRes = await apiFetch('/api/payments/verify', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${freshToken}`,
-              },
-              body: JSON.stringify({
-                registrationId: pending.registrationId,
-                razorpay_order_id: rzpResponse.razorpay_order_id,
-                razorpay_payment_id: rzpResponse.razorpay_payment_id,
-                razorpay_signature: rzpResponse.razorpay_signature,
-              }),
-            });
+            const verifyPayment = async (forceRefresh: boolean) => {
+              const freshToken = await user.getIdToken(forceRefresh);
+              return apiFetch('/api/payments/verify', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${freshToken}`,
+                },
+                body: JSON.stringify({
+                  registrationId: pending.registrationId,
+                  razorpay_order_id: rzpResponse.razorpay_order_id,
+                  razorpay_payment_id: rzpResponse.razorpay_payment_id,
+                  razorpay_signature: rzpResponse.razorpay_signature,
+                }),
+              });
+            };
+
+            let verifyRes = await verifyPayment(false);
+            if (verifyRes.status === 401) {
+              verifyRes = await verifyPayment(true);
+            }
 
             const verifyContentType = verifyRes.headers.get('content-type') || '';
             if (!verifyContentType.includes('application/json')) {
@@ -838,8 +882,8 @@ export function EventRegistrationModal({
                 Sign in to continue registration
               </h3>
               <p className="font-body text-sm text-on-surface-variant leading-relaxed">
-                Please log in with your Google account first. As soon as you sign in, you will
-                proceed directly to the registration form for{' '}
+                Sign in with your Email &amp; Password or Google account first. As soon as your
+                verified account is ready, you will proceed directly to the registration form for{' '}
                 <span className="text-on-surface font-medium">{event.title}</span>.
               </p>
             </div>
@@ -861,7 +905,7 @@ export function EventRegistrationModal({
               </div>
             )}
 
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3 pt-2">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 disabled={signingIn}
@@ -873,8 +917,26 @@ export function EventRegistrationModal({
               <button
                 type="button"
                 disabled={signingIn}
+                onClick={() => openAuthModal('signup')}
+                className="min-h-[44px] px-4 py-2.5 rounded-md bg-surface-container border border-primary/50 hover:border-primary text-primary font-label text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Sign Up</span>
+              </button>
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => openAuthModal('login')}
+                className="min-h-[44px] px-4 py-2.5 rounded-md bg-surface-container border border-outline-variant hover:border-primary text-on-surface font-label text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Login with Email</span>
+              </button>
+              <button
+                type="button"
+                disabled={signingIn}
                 aria-busy={signingIn}
-                onClick={() => void signIn()}
+                onClick={() => void signInWithGoogle()}
                 className={`min-h-[44px] px-5 py-2.5 rounded-md font-label text-sm font-semibold inline-flex items-center justify-center gap-2 transition-transform duration-150 hover:scale-[1.02] active:scale-95 disabled:opacity-60 disabled:cursor-wait cursor-pointer whitespace-nowrap ${styles.primaryBtn}`}
               >
                 {signingIn ? (
@@ -883,6 +945,101 @@ export function EventRegistrationModal({
                   <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
                 )}
                 <span>{signingIn ? 'Signing in...' : 'Continue with Google'}</span>
+              </button>
+            </div>
+          </div>
+        ) : needsEmailVerification ? (
+          /* Gate 2: Email Verification Required Before Registration / Payment */
+          <div className="flex flex-col gap-5 py-2">
+            <div className="flex items-start gap-3">
+              <MailCheck
+                className={`w-6 h-6 shrink-0 mt-0.5 ${styles.accentText}`}
+                aria-hidden="true"
+              />
+              <div className="flex flex-col gap-1.5">
+                <h3 className="font-headline text-lg text-on-surface">
+                  Verify your email to register
+                </h3>
+                <p className="font-body text-sm text-on-surface-variant leading-relaxed">
+                  Your account{' '}
+                  <span className="text-on-surface font-medium break-all">{user.email}</span> must
+                  be verified before submitting event registrations or payments. Check your inbox
+                  (or spam folder) for the verification link, then click below.
+                </p>
+              </div>
+            </div>
+
+            {authError && (
+              <div
+                role="alert"
+                className="rounded-md bg-error-container/40 border border-error/60 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-on-error-container"
+              >
+                <span>{authError}</span>
+                <button
+                  type="button"
+                  onClick={clearError}
+                  aria-label="Dismiss verification error"
+                  className="text-on-error-container hover:opacity-80 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {gateNotice && (
+              <div className="rounded-md bg-surface-container border border-primary/50 px-3.5 py-2.5 text-xs text-on-surface leading-relaxed">
+                {gateNotice}
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => void signOut()}
+                className="min-h-[44px] px-4 py-2 rounded-md bg-surface-container border border-outline-variant font-label text-sm text-on-surface-variant hover:text-error transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Switch Account
+              </button>
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => {
+                  setGateNotice(null);
+                  void resendVerificationEmail().then((res) => {
+                    if (res.ok && isMountedRef.current) {
+                      setGateNotice(
+                        `Verification link sent to ${user.email || 'your email'}. Check your inbox or spam folder.`,
+                      );
+                    }
+                  });
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-md bg-surface-container border border-outline-variant hover:border-primary font-label text-sm text-on-surface transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                Resend Verification Email
+              </button>
+              <button
+                type="button"
+                disabled={signingIn}
+                aria-busy={signingIn}
+                onClick={() => {
+                  setGateNotice(null);
+                  void refreshVerificationStatus().then((res) => {
+                    if (res.ok && !res.emailVerified && isMountedRef.current) {
+                      setGateNotice(
+                        'Email is not verified yet. Open the link in your inbox, then click this button again.',
+                      );
+                    }
+                  });
+                }}
+                className={`min-h-[44px] px-5 py-2.5 rounded-md font-label text-sm font-semibold inline-flex items-center justify-center gap-2 transition-transform duration-150 hover:scale-[1.02] active:scale-95 disabled:opacity-60 disabled:cursor-wait cursor-pointer whitespace-nowrap ${styles.primaryBtn}`}
+              >
+                {signingIn ? (
+                  <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                )}
+                <span>{signingIn ? 'Checking...' : "I've Verified My Email"}</span>
               </button>
             </div>
           </div>

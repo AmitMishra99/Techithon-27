@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Loader2, LogIn, LogOut, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ChevronDown,
+  Loader2,
+  LogIn,
+  LogOut,
+  MailCheck,
+  X,
+} from 'lucide-react';
 import { useAuth } from './useAuth';
 
 export function StudentAuthControl() {
@@ -7,14 +15,32 @@ export function StudentAuthControl() {
   const [avatarError, setAvatarError] = useState(false);
   const profileContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const { user, authReady, signingIn, signingOut, authError, signIn, signOut, clearError } =
-    useAuth();
+  const {
+    user,
+    backendUser,
+    authReady,
+    signingIn,
+    signingOut,
+    authError,
+    needsEmailVerification,
+    openAuthModal,
+    signOut,
+    clearError,
+  } = useAuth();
 
-  const firstName =
-    user?.displayName?.trim().split(/\s+/)[0] ||
+  const displayName =
+    backendUser?.fullName?.trim() ||
+    backendUser?.name?.trim() ||
+    user?.displayName?.trim() ||
     user?.email?.split('@')[0]?.trim() ||
     'Techie';
+  const firstName = displayName.split(/\s+/)[0] || 'Techie';
   const avatarInitial = firstName.charAt(0).toUpperCase() || 'T';
+  const providerLabel =
+    backendUser?.authProvider === 'password' ||
+    user?.providerData?.some((p) => p.providerId === 'password')
+      ? 'Email Account'
+      : 'Google Account';
 
   useEffect(() => {
     setAvatarError(false);
@@ -43,7 +69,12 @@ export function StudentAuthControl() {
   }, [profileMenuOpen]);
 
   const handleLoginClick = () => {
-    void signIn();
+    openAuthModal('login');
+  };
+
+  const handleOpenVerifyClick = () => {
+    setProfileMenuOpen(false);
+    openAuthModal('verify-email');
   };
 
   const handleSignOutClick = async () => {
@@ -72,7 +103,7 @@ export function StudentAuthControl() {
               {user.photoURL && !avatarError ? (
                 <img
                   src={user.photoURL}
-                  alt={user.displayName || firstName}
+                  alt={displayName}
                   referrerPolicy="no-referrer"
                   onError={() => setAvatarError(true)}
                   className="w-full h-full object-cover rounded-full"
@@ -86,6 +117,12 @@ export function StudentAuthControl() {
             <span className="font-label text-xs sm:text-label-lg text-on-surface whitespace-nowrap max-w-[76px] min-[380px]:max-w-[104px] sm:max-w-[150px] truncate">
               Hi {firstName}
             </span>
+            {needsEmailVerification && (
+              <AlertCircle
+                className="w-3.5 h-3.5 text-secondary shrink-0"
+                aria-label="Email verification pending"
+              />
+            )}
             <ChevronDown
               className={`w-3.5 h-3.5 text-on-surface-variant transition-transform duration-150 shrink-0 ${
                 profileMenuOpen ? 'rotate-180' : ''
@@ -98,14 +135,14 @@ export function StudentAuthControl() {
             <div
               role="menu"
               aria-label="Student account menu"
-              className="absolute right-0 mt-2 w-64 rounded-lg bg-surface-container-high border border-outline-variant shadow-xl p-3 z-40"
+              className="absolute right-0 mt-2 w-68 rounded-lg bg-surface-container-high border border-outline-variant shadow-xl p-3 z-40"
             >
               <div className="flex items-center gap-3 pb-3 border-b border-outline-variant">
                 <span className="w-10 h-10 rounded-full overflow-hidden border border-primary/70 bg-primary/20 flex items-center justify-center shrink-0">
                   {user.photoURL && !avatarError ? (
                     <img
                       src={user.photoURL}
-                      alt={user.displayName || firstName}
+                      alt={displayName}
                       referrerPolicy="no-referrer"
                       onError={() => setAvatarError(true)}
                       className="w-full h-full object-cover rounded-full"
@@ -118,15 +155,32 @@ export function StudentAuthControl() {
                 </span>
                 <div className="min-w-0">
                   <p className="font-label text-sm font-semibold text-on-surface truncate">
-                    {user.displayName || firstName}
+                    {displayName}
                   </p>
                   {user.email && (
                     <p className="font-body text-xs text-on-surface-variant truncate">
                       {user.email}
                     </p>
                   )}
+                  <p className="font-mono text-[10px] text-on-surface-variant/80 mt-0.5 truncate">
+                    {providerLabel}
+                    {needsEmailVerification ? ' · Unverified' : ' · Verified'}
+                    {backendUser?.role === 'admin' ? ' · Admin' : ''}
+                  </p>
                 </div>
               </div>
+
+              {needsEmailVerification && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleOpenVerifyClick}
+                  className="mt-2 w-full min-h-[40px] px-3 rounded-md flex items-center gap-2 font-label text-sm text-secondary hover:bg-secondary/10 transition-colors cursor-pointer"
+                >
+                  <MailCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Verify Email Address</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -134,7 +188,7 @@ export function StudentAuthControl() {
                 disabled={signingOut}
                 aria-busy={signingOut}
                 onClick={handleSignOutClick}
-                className="mt-2 w-full min-h-[40px] px-3 rounded-md flex items-center gap-2 font-label text-sm text-on-surface hover:text-error hover:bg-error/10 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                className="mt-1 w-full min-h-[40px] px-3 rounded-md flex items-center gap-2 font-label text-sm text-on-surface hover:text-error hover:bg-error/10 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
               >
                 {signingOut ? (
                   <Loader2 className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />
@@ -164,7 +218,7 @@ export function StudentAuthControl() {
         </button>
       )}
 
-      {authError && (
+      {authError && !user && (
         <div
           role="alert"
           className="absolute right-0 mt-2 w-[min(18rem,calc(100vw-2rem))] rounded-lg bg-surface-container-high border border-error/60 shadow-xl p-3 flex items-start gap-2 z-40"

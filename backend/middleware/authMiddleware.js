@@ -42,6 +42,7 @@ export function createVerifyFirebaseToken(getAuthFn = getFirebaseAuth) {
       req.user = {
         uid: decodedToken.uid,
         email: typeof decodedToken.email === "string" ? decodedToken.email : "",
+        emailVerified: decodedToken.email_verified === true,
         name: typeof decodedToken.name === "string" ? decodedToken.name : "",
         picture: typeof decodedToken.picture === "string" ? decodedToken.picture : "",
         firebase: {
@@ -71,6 +72,28 @@ export function createVerifyFirebaseToken(getAuthFn = getFirebaseAuth) {
         message: "Internal server error during authentication",
       });
     }
+  };
+}
+
+export function createRequireVerifiedEmail() {
+  return (req, res, next) => {
+    if (!req.user?.uid) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized",
+      });
+    }
+
+    if (req.user.emailVerified !== true) {
+      return res.status(403).json({
+        success: false,
+        code: "EMAIL_NOT_VERIFIED",
+        message:
+          "Please verify your email address before registering or making payments.",
+      });
+    }
+
+    return next();
   };
 }
 
@@ -106,4 +129,5 @@ export function createRequireAdmin(UserModel = User) {
 }
 
 export const verifyFirebaseToken = createVerifyFirebaseToken();
+export const requireVerifiedEmail = createRequireVerifiedEmail();
 export const requireAdmin = createRequireAdmin();

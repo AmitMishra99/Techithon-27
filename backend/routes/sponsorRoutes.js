@@ -6,6 +6,7 @@ import {
 } from "../controllers/sponsorController.js";
 import {
   requireAdmin,
+  requireVerifiedEmail,
   verifyFirebaseToken,
 } from "../middleware/authMiddleware.js";
 import { createRateLimiter } from "../middleware/rateLimit.js";
@@ -56,6 +57,7 @@ router.post(
   "/",
   adminUploadLimiter,
   verifyFirebaseToken,
+  requireVerifiedEmail,
   requireAdmin,
   handleLogoUpload,
   createSponsor

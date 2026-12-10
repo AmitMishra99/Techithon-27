@@ -55,25 +55,53 @@ export function handleFirestoreError(
 
 export function formatFirebaseAuthError(error: unknown): string | null {
   if (error instanceof Error && error.message === 'FIREBASE_NOT_CONFIGURED') {
-    return 'Sign-in is temporarily unavailable. Please try again later.';
+    return 'Authentication is temporarily unavailable. Please try again later.';
   }
+
   if (typeof error === 'object' && error !== null && 'code' in error) {
     const code = String((error as { code: unknown }).code);
-    if (
-      code === 'auth/popup-closed-by-user' ||
-      code === 'auth/cancelled-popup-request'
-    ) {
-      return null;
-    }
-    if (code === 'auth/popup-blocked') {
-      return 'Pop-up was blocked by your browser. Please allow pop-ups and try again.';
-    }
-    if (code === 'auth/network-request-failed') {
-      return 'Network error while signing in. Please check your connection.';
-    }
-    if (code === 'auth/unauthorized-domain') {
-      return 'This domain is not authorized for Google Sign-In.';
+
+    switch (code) {
+      case 'auth/popup-closed-by-user':
+      case 'auth/cancelled-popup-request':
+        return null;
+      case 'auth/popup-blocked':
+        return 'Pop-up was blocked by your browser. Please allow pop-ups and try again.';
+      case 'auth/network-request-failed':
+        return 'Network error during authentication. Please check your connection and try again.';
+      case 'auth/unauthorized-domain':
+        return 'This domain is not authorized in Firebase Authentication settings.';
+      case 'auth/email-already-in-use':
+        return 'An account with this email already exists. Try logging in or resetting your password.';
+      case 'auth/invalid-email':
+        return 'Please enter a valid email address.';
+      case 'auth/weak-password':
+        return 'Password is too weak. Use at least 8 characters with letters and numbers.';
+      case 'auth/user-not-found':
+      case 'auth/wrong-password':
+      case 'auth/invalid-credential':
+        return 'Invalid email or password. Please check your credentials and try again.';
+      case 'auth/user-disabled':
+        return 'This account has been disabled. Please contact the organizers.';
+      case 'auth/too-many-requests':
+        return 'Too many attempts. Please wait a few minutes and try again.';
+      case 'auth/requires-recent-login':
+        return 'Please sign in again to complete this request.';
+      case 'auth/account-exists-with-different-credential':
+        return 'An account already exists with this email using another sign-in method (such as Google).';
+      case 'auth/operation-not-allowed':
+        return 'Email/password authentication is not enabled in Firebase Authentication yet.';
+      case 'auth/id-token-expired':
+      case 'auth/user-token-expired':
+        return 'Your session has expired. Please sign in again.';
+      default:
+        break;
     }
   }
-  return 'Unable to sign in with Google right now. Please try again.';
+
+  if (error instanceof Error && error.message.trim()) {
+    return error.message.trim();
+  }
+
+  return 'Authentication failed. Please check your details and try again.';
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { StudentAuthControl } from '../auth';
+import { StudentAuthControl, useAuth } from '../auth';
 import { TechithonLogo } from './InstitutionLogos';
 
 const NAV_LINKS = [
@@ -12,6 +12,7 @@ const NAV_LINKS = [
 
 export function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { user, authReady, openAuthModal } = useAuth();
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -89,6 +90,31 @@ export function Navbar() {
               {link.label}
             </a>
           ))}
+
+          {authReady && !user && (
+            <div className="mt-2 pt-3 border-t border-outline-variant/60 flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  openAuthModal('login');
+                }}
+                className="flex-1 min-h-[44px] px-4 rounded-md bg-surface-container border border-primary/60 text-primary font-label text-sm font-semibold cursor-pointer"
+              >
+                Login
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  openAuthModal('signup');
+                }}
+                className="flex-1 min-h-[44px] px-4 rounded-md bg-primary text-on-primary font-label text-sm font-semibold cursor-pointer"
+              >
+                Sign Up
+              </button>
+            </div>
+          )}
         </nav>
       )}
     </header>
