@@ -284,9 +284,12 @@ export function normalizeRazorpayApiError(error) {
   const isAuthOrAccessError = isAccessDenied || isAuthenticationFailed;
 
   let probableCause = "";
-  if (isAccessDenied) {
+  if (isAccessDenied && statusCode === 400) {
     probableCause =
-      "Razorpay returned Access Denied (403). Verify that RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET belong to the same Razorpay account and mode (Test Mode rzp_test_*), the API key is active with Orders API permission, and no Webhook Secret / Merchant ID / quotes were pasted.";
+      "Razorpay returned HTTP 400 BAD_REQUEST_ERROR (Access Denied). Credentials loaded and passed Basic Auth, but Razorpay denied POST /v1/orders: check if IP Whitelisting is enabled on your Razorpay account/API key (blocking Render outbound IPs), if the merchant account/Orders feature is restricted or unactivated, or regenerate a standard Test Mode API key pair in Razorpay Dashboard -> Account & Settings -> API Keys.";
+  } else if (isAccessDenied) {
+    probableCause =
+      `Razorpay returned Access Denied (${statusCode ?? "403"}). Verify IP whitelisting, ensure RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET belong to the same Razorpay account and Test Mode (rzp_test_*), and verify Orders API permission is active.`;
   } else if (isAuthenticationFailed) {
     probableCause =
       "Razorpay rejected Basic Auth (401 Authentication failed). Verify RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are an exact, active pair from the same Razorpay account and mode (Test vs Live).";

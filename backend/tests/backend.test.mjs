@@ -1396,7 +1396,7 @@ describe("TECHITHON'27 Backend Complete Audit Test Suite", () => {
       else process.env.RAZORPAY_KEY_SECRET = prevKeySecret;
     }
 
-    // Standard Razorpay JSON 403 Access Denied error normalization
+    // Standard Razorpay JSON 403 & 400 Access Denied error normalization
     const api403 = normalizeRazorpayApiError({
       statusCode: 403,
       error: {
@@ -1409,6 +1409,21 @@ describe("TECHITHON'27 Backend Complete Audit Test Suite", () => {
     assert.equal(api403.isAccessDenied, true);
     assert.equal(api403.isAuthOrAccessError, true);
     assert.ok(api403.probableCause.includes("RAZORPAY_KEY_ID"));
+
+    const api400 = normalizeRazorpayApiError({
+      statusCode: 400,
+      error: {
+        code: "BAD_REQUEST_ERROR",
+        description: "Access Denied",
+        source: "NA",
+        step: "NA",
+        reason: "NA",
+      },
+    });
+    assert.equal(api400.statusCode, 400);
+    assert.equal(api400.isAccessDenied, true);
+    assert.equal(api400.isAuthOrAccessError, true);
+    assert.ok(api400.probableCause.includes("IP Whitelisting"));
 
     // Startup verification reports structured 403 error clearly when Razorpay rejects orders API
     const verifyRes = await verifyRazorpayConnection({

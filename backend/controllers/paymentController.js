@@ -125,7 +125,7 @@ export function createPaymentController(overrides = {}) {
     const updatedPayment = await deps.PaymentModel.findOneAndUpdate(
       { _id: paymentRecordId, paymentStatus: { $ne: "paid" } },
       paymentUpdateOp,
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!updatedPayment && eventKey) {
@@ -144,7 +144,7 @@ export function createPaymentController(overrides = {}) {
           paymentDate: now,
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!newlyPaidRegistration) {
@@ -200,7 +200,7 @@ export function createPaymentController(overrides = {}) {
             emailDeliveryResults,
           },
         },
-        { new: true }
+        { returnDocument: "after" }
       )) || newlyPaidRegistration;
 
     const latestPayment =
@@ -356,8 +356,9 @@ export function createPaymentController(overrides = {}) {
             code: apiError.isAccessDenied
               ? "RAZORPAY_ACCESS_DENIED"
               : "RAZORPAY_AUTH_FAILED",
-            message:
-              "Payment gateway authentication failed. Please contact the organizers or verify Razorpay Test Mode credentials.",
+            message: apiError.isAccessDenied
+              ? "Payment gateway denied order creation (Access Denied). Please contact the organizers or check Razorpay Test Mode account permissions and IP whitelisting."
+              : "Payment gateway authentication failed. Please contact the organizers or verify Razorpay Test Mode credentials.",
           });
         }
 
@@ -408,7 +409,7 @@ export function createPaymentController(overrides = {}) {
               paymentStatus: "pending",
             },
           },
-          { new: true }
+          { returnDocument: "after" }
         )) || registration;
 
       return res.status(201).json({
@@ -676,7 +677,7 @@ export function createPaymentController(overrides = {}) {
         (await deps.RegistrationModel.findOneAndUpdate(
           { _id: registration._id, paymentStatus: "pending" },
           { $set: { paymentStatus: "failed" } },
-          { new: true }
+          { returnDocument: "after" }
         )) || registration;
 
       return res.status(200).json({
