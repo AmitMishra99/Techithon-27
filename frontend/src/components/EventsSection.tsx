@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+
+gsap.registerPlugin(ScrollTrigger);
 import {
   type AccentTone,
   type EventCategoryItem,
@@ -276,8 +280,52 @@ export function EventsSection({
       ? activeEvents
       : activeEvents.filter((item) => item.filterGroup === activeFilter);
 
+  const sectionRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (loading || filteredEvents.length === 0) return;
+    const section = sectionRef.current;
+    if (!section) return;
+
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) return;
+
+    const cards = section.querySelectorAll<HTMLElement>('.event-card');
+    if (!cards.length) return;
+
+    const ctx = gsap.context(() => {
+      cards.forEach((card, index) => {
+        gsap.fromTo(
+          card,
+          {
+            opacity: 0,
+            y: -60,
+            force3D: true,
+          },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.8,
+            delay: (index % 3) * 0.1,
+            ease: 'power2.out',
+            clearProps: 'transform',
+            scrollTrigger: {
+              trigger: card,
+              start: 'top 92%',
+              toggleActions: 'play none none none',
+            },
+          }
+        );
+      });
+      ScrollTrigger.refresh();
+    }, section);
+
+    return () => ctx.revert();
+  }, [loading, activeFilter, filteredEvents.length]);
+
   return (
     <section
+      ref={sectionRef}
       id="events"
       className="max-w-7xl mx-auto px-4 sm:px-gutter-lg md:px-page-margin py-12 md:py-section flex flex-col gap-gutter-lg md:gap-gutter-xl"
     >
@@ -448,7 +496,7 @@ export function EventsSection({
       ) : (
         <div
           id="events-grid"
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 items-stretch gap-5 sm:gap-gutter-lg gsap-card-container"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 items-stretch gap-5 sm:gap-gutter-lg"
         >
           {filteredEvents.map((event) => {
             const styles = CARD_ACCENT_MAP[event.accent];

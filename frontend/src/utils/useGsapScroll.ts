@@ -29,10 +29,10 @@ export function useGsapScroll() {
         );
       });
 
-      // 2. Animate cards entering from left, bottom, and right with staggered timing and anti-vibration settings
+      // 2. Animate general cards and timeline items (excluding specialized event and sponsor cards)
       gsap.utils.toArray<HTMLElement>('.gsap-card-container').forEach((container) => {
         const cards = container.querySelectorAll(
-          '.event-card, .sponsor-card, .feature-card, .schedule-item, .about-pair, article, figure'
+          '.feature-card, .schedule-item, .about-pair, article:not(.event-card), figure'
         );
 
         cards.forEach((card, index) => {
@@ -41,15 +41,12 @@ export function useGsapScroll() {
           let yStart = 50;
 
           if (mod === 0) {
-            // From Left
             xStart = -45;
             yStart = 25;
           } else if (mod === 1) {
-            // From Bottom
             xStart = 0;
             yStart = 55;
           } else {
-            // From Right
             xStart = 45;
             yStart = 25;
           }

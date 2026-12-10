@@ -1,3 +1,6 @@
+import { useEffect, useRef } from 'react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import {
   CalendarDays,
   Compass,
@@ -8,6 +11,8 @@ import {
 } from 'lucide-react';
 import { CampusLocationMap } from './CampusLocationMap';
 import { TechithonLogo } from './InstitutionLogos';
+
+gsap.registerPlugin(ScrollTrigger);
 
 const CONNECT_LINKS = [
   {
@@ -115,12 +120,54 @@ function ConnectIcon({ id, className }: { id: string; className: string }) {
 }
 
 export function Footer() {
+  const footerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const footer = footerRef.current;
+    if (!footer) return;
+
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) return;
+
+    const cards = footer.querySelectorAll<HTMLElement>('.footer-card');
+    if (!cards.length) return;
+
+    const ctx = gsap.context(() => {
+      cards.forEach((card, index) => {
+        gsap.fromTo(
+          card,
+          {
+            opacity: 0,
+            x: -60,
+            force3D: true,
+          },
+          {
+            opacity: 1,
+            x: 0,
+            duration: 0.85,
+            delay: index * 0.18,
+            ease: 'power2.out',
+            clearProps: 'transform',
+            scrollTrigger: {
+              trigger: card,
+              start: 'top 92%',
+              toggleActions: 'play none none none',
+            },
+          }
+        );
+      });
+      ScrollTrigger.refresh();
+    }, footer);
+
+    return () => ctx.revert();
+  }, []);
+
   return (
-    <footer className="border-t border-outline-variant bg-surface-dim/95 backdrop-blur-md">
+    <footer ref={footerRef} className="border-t border-outline-variant bg-surface-dim/95 backdrop-blur-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-gutter-lg md:px-page-margin pt-12 md:pt-section pb-[max(3rem,env(safe-area-inset-bottom))] md:pb-section flex flex-col gap-10">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-8 items-stretch">
           {/* Column 1: Brand, Campus Location Map & Aligned Navigation */}
-          <div className="md:col-span-2 lg:col-span-4 flex flex-col gap-5">
+          <div className="footer-card md:col-span-2 lg:col-span-4 flex flex-col gap-5">
             <div className="min-h-[60px] flex items-center gap-3.5">
               <TechithonLogo className="w-14 h-14" />
               <div className="flex flex-col">
@@ -171,7 +218,7 @@ export function Footer() {
           </div>
 
           {/* Column 2: Host Institution Description */}
-          <div className="lg:col-span-4 flex flex-col gap-5">
+          <div className="footer-card lg:col-span-4 flex flex-col gap-5">
             <div className="min-h-[60px] flex flex-col justify-center gap-1">
               <span className="font-mono text-label-sm text-primary">HOST INSTITUTION</span>
               <span className="font-headline text-title-lg text-on-surface leading-tight">
@@ -234,7 +281,7 @@ export function Footer() {
           </div>
 
           {/* Column 3: Connect Links */}
-          <div className="lg:col-span-4 flex flex-col gap-5">
+          <div className="footer-card lg:col-span-4 flex flex-col gap-5">
             <div className="min-h-[60px] flex flex-col justify-center gap-1">
               <span className="font-mono text-label-sm text-secondary">CONNECT LINKS</span>
               <p className="font-body text-body-md text-on-surface-variant leading-snug">

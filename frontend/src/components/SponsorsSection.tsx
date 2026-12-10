@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+
+gsap.registerPlugin(ScrollTrigger);
 import { type AccentTone, type SponsorItem } from '../data/festivalData';
 import { apiFetch } from '../utils/api';
 import { useWaitCursor } from '../utils/waitCursor';
@@ -70,7 +74,7 @@ function SponsorCard({ sponsor }: { sponsor: SponsorItem }) {
 
   return (
     <div
-      className={`group relative overflow-hidden rounded-lg bg-surface-container border border-outline-variant p-3.5 sm:p-4 flex flex-col justify-between gap-3 transition-[transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1.5 min-w-0 ${styles.borderHover} ${styles.glow}`}
+      className={`sponsor-card group relative overflow-hidden rounded-lg bg-surface-container border border-outline-variant p-3.5 sm:p-4 flex flex-col justify-between gap-3 transition-[transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1.5 min-w-0 ${styles.borderHover} ${styles.glow}`}
     >
       <div
         aria-hidden="true"
@@ -181,8 +185,52 @@ export function SponsorsSection() {
     return () => controller.abort();
   }, [loadSponsors]);
 
+  const sectionRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (loading || sponsors.length === 0) return;
+    const section = sectionRef.current;
+    if (!section) return;
+
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) return;
+
+    const cards = section.querySelectorAll<HTMLElement>('.sponsor-card');
+    if (!cards.length) return;
+
+    const ctx = gsap.context(() => {
+      cards.forEach((card, index) => {
+        gsap.fromTo(
+          card,
+          {
+            opacity: 0,
+            y: -50,
+            force3D: true,
+          },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.75,
+            delay: (index % 5) * 0.08,
+            ease: 'power2.out',
+            clearProps: 'transform',
+            scrollTrigger: {
+              trigger: card,
+              start: 'top 92%',
+              toggleActions: 'play none none none',
+            },
+          }
+        );
+      });
+      ScrollTrigger.refresh();
+    }, section);
+
+    return () => ctx.revert();
+  }, [loading, sponsors.length]);
+
   return (
     <section
+      ref={sectionRef}
       id="sponsors"
       className="max-w-7xl mx-auto px-4 sm:px-gutter-lg md:px-page-margin pb-12 md:pb-section"
     >
@@ -290,7 +338,7 @@ export function SponsorsSection() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-5 gap-3.5 sm:gap-4  gsap-card-container">
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-5 gap-3.5 sm:gap-4">
             {sponsors.map((sponsor) => (
               <SponsorCard key={sponsor.id} sponsor={sponsor} />
             ))}
