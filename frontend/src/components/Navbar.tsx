@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import gsap from 'gsap';
 import { StudentAuthControl, useAuth } from '../auth';
 import { TechithonLogo } from './InstitutionLogos';
 
@@ -10,9 +11,14 @@ const NAV_LINKS = [
   { href: '#sponsors', label: 'Sponsors' },
 ];
 
-export function Navbar() {
+interface NavbarProps {
+  isLoaded?: boolean;
+}
+
+export function Navbar({ isLoaded = true }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { user, authReady, openAuthModal } = useAuth();
+  const headerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -30,12 +36,70 @@ export function Navbar() {
     };
   }, [mobileMenuOpen]);
 
+  useEffect(() => {
+    if (!isLoaded) return;
+    const header = headerRef.current;
+    if (!header) return;
+
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) {
+      header.classList.remove('opacity-0');
+      gsap.set(header, { opacity: 1, y: 0, clearProps: 'all' });
+      return;
+    }
+
+    const ctx = gsap.context(() => {
+      const tl = gsap.timeline({
+        defaults: { ease: 'power3.out' },
+        onComplete: () => {
+          header.classList.remove('opacity-0');
+        },
+      });
+
+      // 1. Header slides down smoothly from top
+      tl.fromTo(
+        header,
+        { opacity: 0, y: -30 },
+        { opacity: 1, y: 0, duration: 1.0, clearProps: 'transform' }
+      );
+
+      // 2. Brand logo and title slide in slightly from left
+      tl.fromTo(
+        '.nav-brand',
+        { opacity: 0, x: -18 },
+        { opacity: 1, x: 0, duration: 0.8, clearProps: 'transform' },
+        '-=0.7'
+      );
+
+      // 3. Navigation links cascade down
+      tl.fromTo(
+        '.nav-link-item',
+        { opacity: 0, y: -10 },
+        { opacity: 1, y: 0, duration: 0.7, stagger: 0.06, clearProps: 'transform' },
+        '-=0.65'
+      );
+
+      // 4. Action controls slide in slightly from right
+      tl.fromTo(
+        '.nav-actions',
+        { opacity: 0, x: 18 },
+        { opacity: 1, x: 0, duration: 0.8, clearProps: 'transform' },
+        '-=0.65'
+      );
+    }, header);
+
+    return () => ctx.revert();
+  }, [isLoaded]);
+
   return (
-    <header className="sticky top-0 z-30 bg-surface-dim/85 backdrop-blur-md border-b border-outline-variant">
+    <header
+      ref={headerRef}
+      className="sticky top-0 z-30 bg-surface-dim/85 backdrop-blur-md border-b border-outline-variant opacity-0"
+    >
       <div className="max-w-7xl mx-auto px-3.5 min-[380px]:px-4 sm:px-gutter-lg md:px-page-margin py-2.5 sm:py-3 flex items-center justify-between gap-2 min-[380px]:gap-3 sm:gap-gutter-md">
         <a
           href="#hero"
-          className="flex items-center gap-2 min-[380px]:gap-2.5 sm:gap-3.5 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary rounded-sm shrink-0"
+          className="nav-brand flex items-center gap-2 min-[380px]:gap-2.5 sm:gap-3.5 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary rounded-sm shrink-0"
         >
           <TechithonLogo className="w-9 h-9 min-[380px]:w-10 min-[380px]:h-10 sm:w-11 sm:h-11" />
           <span className="font-display font-extrabold uppercase tracking-[-0.025em] text-base min-[380px]:text-lg sm:text-2xl text-on-surface whitespace-nowrap">
@@ -51,14 +115,14 @@ export function Navbar() {
             <a
               key={link.href}
               href={link.href}
-              className="font-label text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-200 whitespace-nowrap shrink-0"
+              className="nav-link-item font-label text-label-lg text-on-surface-variant hover:text-primary transition-colors duration-200 whitespace-nowrap shrink-0"
             >
               {link.label}
             </a>
           ))}
         </nav>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="nav-actions flex items-center gap-2 sm:gap-3 shrink-0">
           <StudentAuthControl />
 
           <button

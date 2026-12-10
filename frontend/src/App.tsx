@@ -91,7 +91,7 @@ export default function App() {
       <div className="cyber-light-sweep" aria-hidden="true" />
 
       <div id="app-root" className="relative z-10 min-h-screen flex flex-col overflow-x-clip">
-        <Navbar />
+        <Navbar isLoaded={heroAnimated} />
 
         <main className="flex-1">
           <HeroSection isLoaded={heroAnimated} />
