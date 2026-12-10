@@ -14,45 +14,65 @@ export function useGsapScroll() {
       gsap.utils.toArray<HTMLElement>('.gsap-reveal-header').forEach((el) => {
         gsap.fromTo(
           el,
-          { opacity: 0, y: 40 },
+          { opacity: 0, y: 30 },
           {
             opacity: 1,
             y: 0,
-            duration: 0.9,
-            ease: 'power3.out',
+            duration: 0.8,
+            ease: 'power2.out',
             scrollTrigger: {
               trigger: el,
-              start: 'top 85%',
+              start: 'top 88%',
               toggleActions: 'play none none none',
             },
           }
         );
       });
 
-      // 2. Animate all cards (events, sponsors, features, schedule items) from bottom to top with staggered timing
+      // 2. Animate cards entering from left, bottom, and right with staggered timing and anti-vibration settings
       gsap.utils.toArray<HTMLElement>('.gsap-card-container').forEach((container) => {
         const cards = container.querySelectorAll(
           '.event-card, .sponsor-card, .feature-card, .schedule-item, .about-pair, article, figure'
         );
 
         cards.forEach((card, index) => {
+          const mod = index % 3;
+          let xStart = 0;
+          let yStart = 50;
+
+          if (mod === 0) {
+            // From Left
+            xStart = -45;
+            yStart = 25;
+          } else if (mod === 1) {
+            // From Bottom
+            xStart = 0;
+            yStart = 55;
+          } else {
+            // From Right
+            xStart = 45;
+            yStart = 25;
+          }
+
           gsap.fromTo(
             card,
             {
               opacity: 0,
-              y: 75,
-              scale: 0.96,
+              x: xStart,
+              y: yStart,
+              force3D: true,
             },
             {
               opacity: 1,
+              x: 0,
               y: 0,
-              scale: 1,
-              duration: 0.85,
-              delay: (index % 3) * 0.1,
-              ease: 'power3.out',
+              duration: 0.75,
+              delay: (index % 3) * 0.08,
+              ease: 'power2.out',
+              clearProps: 'transform',
               scrollTrigger: {
                 trigger: card,
-                start: 'top 90%',
+                start: 'top 93%',
                 toggleActions: 'play none none none',
               },
             }
