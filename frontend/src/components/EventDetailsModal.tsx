@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { type AccentTone, type EventCategoryItem } from '../data/festivalData';
+import { apiFetch } from '../utils/api';
 import { mapBackendEventToItem, type BackendEventDoc } from './EventsSection';
 
 interface EventDetailsModalProps {
@@ -48,9 +49,8 @@ export function EventDetailsModal({
     if (!selectedTrack?._id) return;
 
     const controller = new AbortController();
-    const apiBaseUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || '';
 
-    fetch(`${apiBaseUrl}/api/events/${selectedTrack._id}`, {
+    apiFetch(`/api/events/${selectedTrack._id}`, {
       signal: controller.signal,
     })
       .then(async (res) => {

@@ -5,6 +5,7 @@ import {
   type EventFilterCategory,
   type SubEventItem,
 } from '../data/festivalData';
+import { apiFetch } from '../utils/api';
 import { useWaitCursor } from '../utils/waitCursor';
 
 interface EventsSectionProps {
@@ -199,8 +200,7 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
     setErrorMessage(null);
 
     try {
-      const apiBaseUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || '';
-      const response = await fetch(`${apiBaseUrl}/api/events`, { signal });
+      const response = await apiFetch('/api/events', { signal });
       const contentType = response.headers.get('content-type') || '';
 
       if (!contentType.includes('application/json')) {

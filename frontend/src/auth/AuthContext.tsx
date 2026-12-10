@@ -15,6 +15,7 @@ import {
   subscribeToAuthState,
   syncStudentProfile,
 } from '../firebase';
+import { apiFetch } from '../utils/api';
 import { useWaitCursor } from '../utils/waitCursor';
 
 export interface BackendUser {
@@ -41,9 +42,8 @@ export interface AuthContextValue {
 export const AuthContext = createContext<AuthContextValue | null>(null);
 
 async function syncUserToBackend(firebaseUser: User): Promise<BackendUser | null> {
-  const apiBaseUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || '';
   const idToken = await firebaseUser.getIdToken();
-  const response = await fetch(`${apiBaseUrl}/api/auth/sync`, {
+  const response = await apiFetch('/api/auth/sync', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

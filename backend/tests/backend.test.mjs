@@ -17,7 +17,7 @@ import {
   createVerifyFirebaseToken,
 } from "../middleware/authMiddleware.js";
 import { createRateLimiter } from "../middleware/rateLimit.js";
-import { createApp } from "../server.js";
+import { buildAllowedOrigins, createApp } from "../server.js";
 import {
   buildRegistrationReceiptEmail,
   resolveReceiptRecipients,
@@ -1015,4 +1015,148 @@ describe("TECHITHON'27 Backend Complete Audit Test Suite", () => {
     assert.ok(!receipt.html.includes("9876543210"));
     assert.ok(!receipt.html.includes("amit@ace.edu"));
   });
+
+  it("19. Express CORS allowlist, credentials, methods, headers, and OPTIONS preflight for Vercel & localhost:5173", async () => {
+    const prodOrigins = buildAllowedOrigins({ NODE_ENV: "production" });
+    assert.equal(prodOrigins.has("https://techithon-27-pearl.vercel.app"), true);
+    assert.equal(prodOrigins.has("http://localhost:5173"), true);
+    assert.equal(prodOrigins.has("http://localhost:3000"), true);
+
+    const normalizedOrigins = buildAllowedOrigins({
+      NODE_ENV: "production",
+      CLIENT_ORIGIN:
+        "https://techithon-27-pearl.vercel.app/, *, https://preview.example.com/",
+    });
+    assert.equal(normalizedOrigins.has("https://techithon-27-pearl.vercel.app"), true);
+    assert.equal(normalizedOrigins.has("https://preview.example.com"), true);
+    assert.equal(normalizedOrigins.has("*"), false);
+
+    const strictAuthLimiter = createRateLimiter({
+      windowMs: 60000,
+      max: 1,
+      message: "Limit reached",
+    });
+
+    const app = createApp({
+      allowedOrigins: prodOrigins,
+      authLimiter: strictAuthLimiter,
+      checkDbState: false,
+    });
+    const server = app.listen(0);
+    const port = server.address().port;
+
+    try {
+      const allowedTestOrigins = [
+        "https://techithon-27-pearl.vercel.app",
+        "http://localhost:5173",
+      ];
+
+      const preflightTargets = [
+        { path: "/api/events", method: "GET" },
+        { path: "/api/sponsors", method: "GET" },
+        { path: "/api/auth/sync", method: "POST" },
+        { path: "/api/registrations/65f000000000000000000010", method: "POST" },
+        { path: "/api/payments/create-order", method: "POST" },
+        { path: "/api/payments/verify", method: "POST" },
+      ];
+
+      for (const origin of allowedTestOrigins) {
+        for (const target of preflightTargets) {
+          const preflightRes = await fetch(`http://127.0.0.1:${port}${target.path}`, {
+            method: "OPTIONS",
+            headers: {
+              Origin: origin,
+              "Access-Control-Request-Method": target.method,
+              "Access-Control-Request-Headers": "Content-Type, Authorization",
+            },
+          });
+
+          assert.equal(
+            preflightRes.status,
+            204,
+            `Preflight failed for ${origin} -> ${target.path}`
+          );
+          assert.equal(
+            preflightRes.headers.get("access-control-allow-origin"),
+            origin
+          );
+          assert.equal(
+            preflightRes.headers.get("access-control-allow-credentials"),
+            "true"
+          );
+          const allowMethods =
+            preflightRes.headers.get("access-control-allow-methods") || "";
+          assert.ok(allowMethods.includes("GET"));
+          assert.ok(allowMethods.includes("POST"));
+          assert.ok(allowMethods.includes("OPTIONS"));
+
+          const allowHeaders =
+            preflightRes.headers.get("access-control-allow-headers") || "";
+          assert.ok(allowHeaders.includes("Content-Type"));
+          assert.ok(allowHeaders.includes("Authorization"));
+          assert.equal(preflightRes.headers.get("access-control-max-age"), "86400");
+          assert.ok(
+            (preflightRes.headers.get("vary") || "")
+              .toLowerCase()
+              .includes("origin")
+          );
+        }
+
+        // Actual GET request returns CORS + credentials headers
+        const healthRes = await fetch(`http://127.0.0.1:${port}/api/health`, {
+          headers: { Origin: origin },
+        });
+        assert.equal(healthRes.status, 200);
+        assert.equal(healthRes.headers.get("access-control-allow-origin"), origin);
+        assert.equal(
+          healthRes.headers.get("access-control-allow-credentials"),
+          "true"
+        );
+      }
+
+      // Authenticated endpoint still sends CORS headers on error responses and preflight did not trip rate limiter
+      const unauthSyncRes = await fetch(`http://127.0.0.1:${port}/api/auth/sync`, {
+        method: "POST",
+        headers: {
+          Origin: "https://techithon-27-pearl.vercel.app",
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      });
+      assert.equal(unauthSyncRes.status, 401);
+      assert.equal(
+        unauthSyncRes.headers.get("access-control-allow-origin"),
+        "https://techithon-27-pearl.vercel.app"
+      );
+      assert.equal(
+        unauthSyncRes.headers.get("access-control-allow-credentials"),
+        "true"
+      );
+
+      // Disallowed origin must never receive Access-Control-Allow-Origin or wildcard
+      const blockedPreflight = await fetch(`http://127.0.0.1:${port}/api/events`, {
+        method: "OPTIONS",
+        headers: {
+          Origin: "https://evil.example.com",
+          "Access-Control-Request-Method": "GET",
+        },
+      });
+      assert.equal(blockedPreflight.status, 204);
+      assert.equal(blockedPreflight.headers.get("access-control-allow-origin"), null);
+      assert.equal(
+        blockedPreflight.headers.get("access-control-allow-credentials"),
+        null
+      );
+
+      const blockedGet = await fetch(`http://127.0.0.1:${port}/api/health`, {
+        headers: { Origin: "https://evil.example.com" },
+      });
+      assert.equal(blockedGet.status, 200);
+      assert.equal(blockedGet.headers.get("access-control-allow-origin"), null);
+      assert.equal(blockedGet.headers.get("access-control-allow-credentials"), null);
+    } finally {
+      server.close();
+    }
+  });
 });
+

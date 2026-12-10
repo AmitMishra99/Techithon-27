@@ -1,6 +1,7 @@
 import "dotenv/config";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import cors from "cors";
 import express from "express";
 import mongoose from "mongoose";
 import { closeDB, connectDB } from "./config/db.js";
@@ -16,24 +17,62 @@ import registrationRoutes from "./routes/registrationRoutes.js";
 import sponsorRoutes from "./routes/sponsorRoutes.js";
 import { handleWebhook } from "./controllers/paymentController.js";
 
-function buildAllowedOrigins(env = process.env) {
-  const isProduction = env.NODE_ENV === "production";
-  const devDefaults = isProduction
-    ? []
-    : ["http://localhost:3000", "http://localhost:5173"];
+export const DEFAULT_ALLOWED_ORIGINS = [
+  "https://techithon-27-pearl.vercel.app",
+  "http://localhost:5173",
+  "http://localhost:3000",
+  "http://127.0.0.1:5173",
+  "http://127.0.0.1:3000",
+];
 
+function normalizeOrigin(origin) {
+  return typeof origin === "string" ? origin.trim().replace(/\/+$/, "") : "";
+}
+
+export function buildAllowedOrigins(env = process.env) {
   const configured = env.CLIENT_ORIGIN ? env.CLIENT_ORIGIN.split(",") : [];
 
   return new Set(
-    [...devDefaults, ...configured]
-      .map((origin) => origin.trim())
-      .filter(Boolean)
+    [...DEFAULT_ALLOWED_ORIGINS, ...configured]
+      .map(normalizeOrigin)
+      .filter((origin) => Boolean(origin) && origin !== "*")
   );
+}
+
+export function createCorsOptions(allowedOrigins) {
+  return {
+    origin(requestOrigin, callback) {
+      if (!requestOrigin) {
+        return callback(null, true);
+      }
+
+      const normalized = normalizeOrigin(requestOrigin);
+      if (normalized && allowedOrigins.has(normalized)) {
+        return callback(null, true);
+      }
+
+      return callback(null, false);
+    },
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Requested-With",
+      "Accept",
+      "Origin",
+    ],
+    exposedHeaders: ["Retry-After"],
+    maxAge: 86400,
+    preflightContinue: false,
+    optionsSuccessStatus: 204,
+  };
 }
 
 export function createApp(options = {}) {
   const app = express();
   const allowedOrigins = options.allowedOrigins || buildAllowedOrigins();
+  const corsMiddleware = cors(createCorsOptions(allowedOrigins));
   const webhookHandler = options.webhookHandler || handleWebhook;
   const checkDbState = options.checkDbState !== false;
 
@@ -44,25 +83,15 @@ export function createApp(options = {}) {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "no-referrer");
+    res.vary("Origin");
     next();
   });
 
+  app.use(corsMiddleware);
   app.use((req, res, next) => {
-    const origin = req.headers.origin;
-    if (typeof origin === "string" && allowedOrigins.has(origin)) {
-      res.setHeader("Access-Control-Allow-Origin", origin);
-      res.setHeader("Vary", "Origin");
-      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-      res.setHeader(
-        "Access-Control-Allow-Headers",
-        "Content-Type, Authorization"
-      );
-    }
-
     if (req.method === "OPTIONS") {
       return res.sendStatus(204);
     }
-
     return next();
   });
 

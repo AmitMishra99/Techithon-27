@@ -54,7 +54,9 @@ export function validateBackendEnv(env = process.env) {
   }
 
   if (isProduction && !env.CLIENT_ORIGIN?.trim()) {
-    warnings.push("CLIENT_ORIGIN is not set in production CORS configuration");
+    warnings.push(
+      "CLIENT_ORIGIN is not set; using built-in CORS allowlist"
+    );
   }
 
   return {

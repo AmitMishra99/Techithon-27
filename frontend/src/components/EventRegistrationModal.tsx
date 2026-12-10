@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../auth';
 import { type AccentTone, type EventCategoryItem } from '../data/festivalData';
+import { apiFetch } from '../utils/api';
 import { ensureRazorpayLoaded } from '../utils/razorpayCheckout';
 import { useWaitCursor } from '../utils/waitCursor';
 
@@ -318,9 +319,8 @@ export function EventRegistrationModal({
         return;
       }
 
-      const apiBaseUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || '';
       const idToken = await user.getIdToken();
-      const response = await fetch(`${apiBaseUrl}/api/registrations/${targetEventId}`, {
+      const response = await apiFetch(`/api/registrations/${targetEventId}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -415,9 +415,8 @@ export function EventRegistrationModal({
   ) => {
     if (!user) return;
     try {
-      const apiBaseUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || '';
       const idToken = await user.getIdToken();
-      await fetch(`${apiBaseUrl}/api/payments/failure`, {
+      await apiFetch('/api/payments/failure', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -441,10 +440,9 @@ export function EventRegistrationModal({
     setPaymentError(null);
 
     try {
-      const apiBaseUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || '';
       const idToken = await user.getIdToken();
 
-      const orderResponse = await fetch(`${apiBaseUrl}/api/payments/create-order`, {
+      const orderResponse = await apiFetch('/api/payments/create-order', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -539,7 +537,7 @@ export function EventRegistrationModal({
 
           try {
             const freshToken = await user.getIdToken();
-            const verifyRes = await fetch(`${apiBaseUrl}/api/payments/verify`, {
+            const verifyRes = await apiFetch('/api/payments/verify', {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',

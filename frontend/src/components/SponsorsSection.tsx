@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { type AccentTone, type SponsorItem } from '../data/festivalData';
+import { apiFetch } from '../utils/api';
 import { useWaitCursor } from '../utils/waitCursor';
 
 interface BackendSponsorDoc {
@@ -120,8 +121,7 @@ export function SponsorsSection() {
     setErrorMessage(null);
 
     try {
-      const apiBaseUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') || '';
-      const response = await fetch(`${apiBaseUrl}/api/sponsors`, { signal });
+      const response = await apiFetch('/api/sponsors', { signal });
       const contentType = response.headers.get('content-type') || '';
 
       if (!contentType.includes('application/json')) {
