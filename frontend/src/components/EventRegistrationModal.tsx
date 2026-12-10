@@ -15,10 +15,18 @@ import { useAuth } from '../auth';
 import { type AccentTone, type EventCategoryItem } from '../data/festivalData';
 import { apiFetch } from '../utils/api';
 import { ensureRazorpayLoaded } from '../utils/razorpayCheckout';
+import {
+  isConfirmedRegistration,
+  isPendingPaymentRegistration,
+  type UserRegistrationSummary,
+} from '../utils/useMyRegistrations';
 import { useWaitCursor } from '../utils/waitCursor';
 
 interface EventRegistrationModalProps {
   event: EventCategoryItem | null;
+  existingRegistration?: UserRegistrationSummary | null;
+  onRegistrationUpdated?: (registration: UserRegistrationSummary) => void;
+  onRefreshRegistrations?: () => void;
   onClose: () => void;
 }
 
@@ -115,6 +123,9 @@ function createInitialMembers(event: EventCategoryItem | null): MemberFormState[
 
 export function EventRegistrationModal({
   event,
+  existingRegistration = null,
+  onRegistrationUpdated,
+  onRefreshRegistrations,
   onClose,
 }: EventRegistrationModalProps) {
   const { user, signingIn, authError, signIn, clearError } = useAuth();
@@ -134,6 +145,7 @@ export function EventRegistrationModal({
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<RegistrationSuccessState | null>(null);
   const isMountedRef = useRef(true);
+  const hydratedRegKeyRef = useRef<string | null>(null);
 
   const isBusy = submitting || verifyingPayment;
   useWaitCursor(isBusy || signingIn);
@@ -147,8 +159,9 @@ export function EventRegistrationModal({
 
   useEffect(() => {
     if (!event) return;
+    hydratedRegKeyRef.current = null;
     clearError();
-    setTeamName('');
+    setTeamName(existingRegistration?.teamName || '');
     setLeaderName(user?.displayName?.trim() || user?.email?.split('@')[0] || '');
     setLeaderPhone('');
     setLeaderCollegeName('');
@@ -159,10 +172,73 @@ export function EventRegistrationModal({
     setSubmitting(false);
     setVerifyingPayment(false);
     setAwaitingCheckout(false);
-    setPendingPayment(null);
     setPaymentError(null);
+    setPendingPayment(null);
     setConfirmation(null);
   }, [event?.id, user?.uid, clearError]);
+
+  useEffect(() => {
+    if (!event || !existingRegistration) return;
+    const regKey = `${existingRegistration.registrationId}:${existingRegistration.paymentStatus}`;
+    if (hydratedRegKeyRef.current === regKey) return;
+
+    if (isConfirmedRegistration(existingRegistration)) {
+      hydratedRegKeyRef.current = regKey;
+      setPendingPayment(null);
+      setConfirmation({
+        registrationNumber: existingRegistration.registrationNumber,
+        eventTitle: event.title,
+        teamName: existingRegistration.teamName || event.title,
+        teamSize: existingRegistration.teamSize,
+        registrationStatus: existingRegistration.registrationStatus || 'submitted',
+        paymentStatus:
+          existingRegistration.paymentStatus === 'not_applicable'
+            ? 'Free'
+            : existingRegistration.paymentStatus,
+        amountPaid:
+          existingRegistration.paymentStatus === 'not_applicable'
+            ? 0
+            : existingRegistration.registrationFee,
+        paymentId:
+          existingRegistration.razorpayPaymentId ||
+          (existingRegistration.paymentStatus === 'not_applicable'
+            ? 'Free Entry'
+            : 'Verified'),
+      });
+      return;
+    }
+
+    if (
+      isPendingPaymentRegistration(existingRegistration) &&
+      user &&
+      !confirmation &&
+      !submitting &&
+      !awaitingCheckout &&
+      !verifyingPayment
+    ) {
+      hydratedRegKeyRef.current = regKey;
+      setTeamName((prev) => prev || existingRegistration.teamName || '');
+      setPendingPayment({
+        registrationId: existingRegistration.registrationId,
+        registrationNumber: existingRegistration.registrationNumber,
+        eventTitle: event.title,
+        teamName: existingRegistration.teamName || event.title,
+        teamSize: existingRegistration.teamSize,
+        registrationFee: existingRegistration.registrationFee || event.registrationFee,
+        leaderName: user.displayName?.trim() || user.email?.split('@')[0] || '',
+        leaderEmail: user.email || '',
+        leaderPhone: '',
+      });
+    }
+  }, [
+    event,
+    existingRegistration,
+    user,
+    confirmation,
+    submitting,
+    awaitingCheckout,
+    verifyingPayment,
+  ]);
 
   useEffect(() => {
     if (!event) return;
@@ -363,6 +439,9 @@ export function EventRegistrationModal({
       }
 
       if (!response.ok || !payload.success || !payload.registration) {
+        if (response.status === 409) {
+          onRefreshRegistrations?.();
+        }
         setFormError(payload.message || 'Registration could not be completed. Please try again.');
         return;
       }
@@ -371,6 +450,20 @@ export function EventRegistrationModal({
       const fee = Number(reg.registrationFee ?? event.registrationFee ?? 0);
 
       if (!payload.requiresPayment || fee <= 0) {
+        onRegistrationUpdated?.({
+          registrationId: reg.registrationId,
+          registrationNumber: reg.registrationNumber || reg.registrationId,
+          eventId: targetEventId,
+          eventName: event.title,
+          eventCategory: event.category,
+          registrationType: event.registrationType,
+          teamName: reg.teamName || trimmedTeamName,
+          teamSize: reg.teamSize,
+          registrationFee: 0,
+          paymentStatus: 'not_applicable',
+          registrationStatus: reg.registrationStatus || 'submitted',
+          participantRole: 'leader',
+        });
         setConfirmation({
           registrationNumber: reg.registrationNumber || reg.registrationId,
           eventTitle: event.title,
@@ -396,6 +489,20 @@ export function EventRegistrationModal({
         leaderPhone: trimmedLeader.phone,
       };
 
+      onRegistrationUpdated?.({
+        registrationId: reg.registrationId,
+        registrationNumber: reg.registrationNumber || reg.registrationId,
+        eventId: targetEventId,
+        eventName: event.title,
+        eventCategory: event.category,
+        registrationType: event.registrationType,
+        teamName: reg.teamName || trimmedTeamName,
+        teamSize: reg.teamSize,
+        registrationFee: fee,
+        paymentStatus: 'pending',
+        registrationStatus: reg.registrationStatus || 'submitted',
+        participantRole: 'leader',
+      });
       setPendingPayment(pendingData);
       await initiateRazorpayCheckout(pendingData);
     } catch {
@@ -587,6 +694,28 @@ export function EventRegistrationModal({
             }
 
             const confirmedReg = verifyPayload.registration;
+            const confirmedPaymentId =
+              verifyPayload.payment?.razorpayPaymentId ||
+              confirmedReg.razorpayPaymentId ||
+              rzpResponse.razorpay_payment_id;
+            const confirmedAmount =
+              verifyPayload.payment?.amount ?? pending.registrationFee;
+            onRegistrationUpdated?.({
+              registrationId: pending.registrationId,
+              registrationNumber:
+                confirmedReg.registrationNumber || pending.registrationNumber,
+              eventId: event._id || event.id,
+              eventName: pending.eventTitle,
+              eventCategory: event.category,
+              registrationType: event.registrationType,
+              teamName: confirmedReg.teamName || pending.teamName,
+              teamSize: confirmedReg.teamSize ?? pending.teamSize,
+              registrationFee: confirmedAmount,
+              paymentStatus: 'paid',
+              razorpayPaymentId: confirmedPaymentId,
+              registrationStatus: confirmedReg.registrationStatus || 'submitted',
+              participantRole: 'leader',
+            });
             setPendingPayment(null);
             setConfirmation({
               registrationNumber:
@@ -596,11 +725,8 @@ export function EventRegistrationModal({
               teamSize: confirmedReg.teamSize ?? pending.teamSize,
               registrationStatus: confirmedReg.registrationStatus || 'submitted',
               paymentStatus: confirmedReg.paymentStatus || 'paid',
-              amountPaid: verifyPayload.payment?.amount ?? pending.registrationFee,
-              paymentId:
-                verifyPayload.payment?.razorpayPaymentId ||
-                confirmedReg.razorpayPaymentId ||
-                rzpResponse.razorpay_payment_id,
+              amountPaid: confirmedAmount,
+              paymentId: confirmedPaymentId,
             });
           } catch {
             if (isMountedRef.current) {

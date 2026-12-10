@@ -74,6 +74,26 @@ function serializeRegistration(
   };
 }
 
+function serializeUserRegistrationSummary(registration, participantRole) {
+  return {
+    registrationId: String(registration._id),
+    registrationNumber: registration.registrationNumber,
+    eventId: String(registration.eventId),
+    eventName: registration.eventName,
+    eventCategory: registration.eventCategory,
+    registrationType: registration.registrationType,
+    teamName: registration.teamName || "",
+    teamSize: registration.teamSize,
+    registrationFee: registration.registrationFee,
+    paymentStatus: registration.paymentStatus,
+    razorpayPaymentId: registration.razorpayPaymentId || "",
+    paymentDate: registration.paymentDate || null,
+    registrationStatus: registration.registrationStatus,
+    participantRole,
+    createdAt: registration.createdAt || null,
+  };
+}
+
 export function createRegistrationController(overrides = {}) {
   const deps = {
     EventModel: overrides.EventModel || Event,
@@ -482,9 +502,61 @@ export function createRegistrationController(overrides = {}) {
     }
   };
 
-  return { createRegistration };
+  const getMyRegistrations = async (req, res) => {
+    try {
+      const uid = req.user?.uid;
+      const verifiedEmail = normalizeEmail(req.user?.email);
+
+      if (!uid) {
+        return res.status(401).json({
+          success: false,
+          message: "Unauthorized",
+        });
+      }
+
+      const filter = verifiedEmail
+        ? {
+            $or: [
+              { "leader.userId": uid },
+              {
+                "members.email": verifiedEmail,
+                paymentStatus: { $in: ["paid", "not_applicable"] },
+              },
+            ],
+          }
+        : { "leader.userId": uid };
+
+      const query = deps.RegistrationModel.find(filter);
+      const sortedRows =
+        query && typeof query.sort === "function"
+          ? await query.sort({ createdAt: -1 })
+          : await query;
+
+      const rows = Array.isArray(sortedRows) ? sortedRows : [];
+      const registrations = rows.map((reg) => {
+        const participantRole =
+          reg.leader?.userId === uid ? "leader" : "member";
+        return serializeUserRegistrationSummary(reg, participantRole);
+      });
+
+      return res.status(200).json({
+        success: true,
+        count: registrations.length,
+        registrations,
+      });
+    } catch (error) {
+      console.error("Failed to fetch user registrations:", error.message);
+      return res.status(500).json({
+        success: false,
+        message: "Failed to load your registrations",
+      });
+    }
+  };
+
+  return { createRegistration, getMyRegistrations };
 }
 
 const defaultRegistrationController = createRegistrationController();
 
 export const createRegistration = defaultRegistrationController.createRegistration;
+export const getMyRegistrations = defaultRegistrationController.getMyRegistrations;

@@ -112,6 +112,32 @@ function makeInMemoryModels(initialEvents = []) {
   };
 
   const RegistrationModel = {
+    find(q = {}) {
+      const matchesClause = (r, clause) => {
+        if (clause["leader.userId"] && r.leader?.userId !== clause["leader.userId"]) {
+          return false;
+        }
+        if (clause["members.email"]) {
+          const hasMember = Array.isArray(r.members) && r.members.some((m) => m.email === clause["members.email"]);
+          if (!hasMember) return false;
+        }
+        if (clause.paymentStatus?.$in && !clause.paymentStatus.$in.includes(r.paymentStatus)) {
+          return false;
+        }
+        return true;
+      };
+
+      const rows = registrations.filter((r) => {
+        if (Array.isArray(q.$or)) {
+          return q.$or.some((clause) => matchesClause(r, clause));
+        }
+        return matchesClause(r, q);
+      });
+
+      const promise = Promise.resolve(rows);
+      promise.sort = () => Promise.resolve([...rows].reverse());
+      return promise;
+    },
     async findById(id) {
       return registrations.find((r) => String(r._id) === String(id)) || null;
     },
@@ -1154,6 +1180,133 @@ describe("TECHITHON'27 Backend Complete Audit Test Suite", () => {
       assert.equal(blockedGet.status, 200);
       assert.equal(blockedGet.headers.get("access-control-allow-origin"), null);
       assert.equal(blockedGet.headers.get("access-control-allow-credentials"), null);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("20. Already Registered lookup (GET /api/registrations/my): auth check, leader/member scoping, and no PII leak", async () => {
+    const db = makeInMemoryModels();
+    await db.RegistrationModel.create({
+      registrationNumber: "TECH27-REG-0101",
+      eventId: "65f000000000000000000001",
+      eventName: "Code Combat",
+      eventCategory: "Coding",
+      registrationType: "individual",
+      teamName: "SoloOne",
+      leader: {
+        userId: "uid_alice",
+        name: "Alice",
+        email: "alice@ace.edu",
+        phone: "9876543210",
+        collegeName: "ACE",
+        branch: "CS",
+        year: "TE",
+      },
+      members: [],
+      teamSize: 1,
+      registrationFee: 0,
+      paymentStatus: "not_applicable",
+      registrationStatus: "submitted",
+    });
+    await db.RegistrationModel.create({
+      registrationNumber: "TECH27-REG-0102",
+      eventId: "65f000000000000000000002",
+      eventName: "Hackithon 24H",
+      eventCategory: "AI & Software",
+      registrationType: "team",
+      teamName: "CyberCrew",
+      leader: {
+        userId: "uid_bob",
+        name: "Bob",
+        email: "bob@ace.edu",
+        phone: "9111111111",
+        collegeName: "ACE",
+        branch: "IT",
+        year: "BE",
+      },
+      members: [
+        {
+          name: "Alice",
+          email: "alice@ace.edu",
+          phone: "9876543210",
+          collegeName: "ACE",
+          branch: "CS",
+          year: "TE",
+        },
+      ],
+      teamSize: 2,
+      registrationFee: 400,
+      paymentStatus: "paid",
+      registrationStatus: "submitted",
+    });
+    await db.RegistrationModel.create({
+      registrationNumber: "TECH27-REG-0103",
+      eventId: "65f000000000000000000003",
+      eventName: "Unpaid Team Event",
+      eventCategory: "Hardware",
+      registrationType: "team",
+      teamName: "PendingSquad",
+      leader: {
+        userId: "uid_charlie",
+        name: "Charlie",
+        email: "charlie@ace.edu",
+        phone: "9222222222",
+        collegeName: "ACE",
+        branch: "EXTC",
+        year: "SE",
+      },
+      members: [
+        {
+          name: "Alice",
+          email: "alice@ace.edu",
+          phone: "9876543210",
+          collegeName: "ACE",
+          branch: "CS",
+          year: "TE",
+        },
+      ],
+      teamSize: 2,
+      registrationFee: 300,
+      paymentStatus: "pending",
+      registrationStatus: "submitted",
+    });
+
+    const regCtrl = createRegistrationController({
+      EventModel: db.EventModel,
+      RegistrationModel: db.RegistrationModel,
+      generateNumber: db.generateNumber,
+      isValidObjectId: () => true,
+    });
+
+    const resAlice = makeRes();
+    await regCtrl.getMyRegistrations(
+      { user: { uid: "uid_alice", email: "Alice@ACE.edu" } },
+      resAlice
+    );
+    assert.equal(resAlice.statusCode, 200);
+    assert.equal(resAlice.body.success, true);
+    assert.equal(resAlice.body.count, 2);
+
+    const byEvent = Object.fromEntries(
+      resAlice.body.registrations.map((r) => [r.eventId, r])
+    );
+    assert.equal(byEvent["65f000000000000000000001"].participantRole, "leader");
+    assert.equal(byEvent["65f000000000000000000002"].participantRole, "member");
+    assert.equal(byEvent["65f000000000000000000003"], undefined);
+
+    // Ensure no leader/member PII is exposed in summary response
+    const serialized = JSON.stringify(resAlice.body.registrations);
+    assert.ok(!serialized.includes("9111111111"));
+    assert.ok(!serialized.includes("bob@ace.edu"));
+
+    // Route enforces Firebase auth (401 without token)
+    const app = createApp({ checkDbState: false });
+    const server = app.listen(0);
+    const port = server.address().port;
+    try {
+      const unauthRes = await fetch(`http://127.0.0.1:${port}/api/registrations/my`);
+      assert.equal(unauthRes.status, 401);
     } finally {
       server.close();
     }

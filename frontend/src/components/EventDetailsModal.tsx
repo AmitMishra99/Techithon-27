@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
 import { type AccentTone, type EventCategoryItem } from '../data/festivalData';
 import { apiFetch } from '../utils/api';
+import {
+  isConfirmedRegistration,
+  isPendingPaymentRegistration,
+  type UserRegistrationSummary,
+} from '../utils/useMyRegistrations';
 import { mapBackendEventToItem, type BackendEventDoc } from './EventsSection';
 
 interface EventDetailsModalProps {
   selectedTrack: EventCategoryItem | null;
+  existingRegistration?: UserRegistrationSummary | null;
   onClose: () => void;
   onRegister: (event: EventCategoryItem) => void;
 }
@@ -39,6 +45,7 @@ const MODAL_ACCENT_STYLES: Record<
 
 export function EventDetailsModal({
   selectedTrack,
+  existingRegistration = null,
   onClose,
   onRegister,
 }: EventDetailsModalProps) {
@@ -96,6 +103,9 @@ export function EventDetailsModal({
   const styles = MODAL_ACCENT_STYLES[activeEvent.accent];
   const deadlinePassed =
     new Date().getTime() > new Date(activeEvent.registrationDeadline).getTime();
+  const isAlreadyRegistered = isConfirmedRegistration(existingRegistration);
+  const isPendingPayment =
+    !isAlreadyRegistered && isPendingPaymentRegistration(existingRegistration);
 
   return (
     <div
@@ -226,6 +236,30 @@ export function EventDetailsModal({
           </div>
         )}
 
+        {isAlreadyRegistered && existingRegistration && (
+          <div className="rounded-md bg-emerald-500/10 border border-emerald-400/45 p-3.5 flex items-start gap-3">
+            <span
+              className="material-symbols-outlined text-xl text-emerald-400 shrink-0 mt-0.5"
+              aria-hidden="true"
+            >
+              check_circle
+            </span>
+            <div className="flex flex-col gap-0.5 min-w-0 font-mono text-xs">
+              <span className="text-emerald-300 font-semibold">
+                ALREADY REGISTERED · {existingRegistration.registrationNumber}
+              </span>
+              <span className="text-on-surface-variant">
+                {existingRegistration.teamName
+                  ? `Team: ${existingRegistration.teamName} · `
+                  : ''}
+                {existingRegistration.participantRole === 'member'
+                  ? 'Registered as Team Member'
+                  : 'Registered as Team Leader'}
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Modal Footer Actions */}
         <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-gutter-xs border-t border-outline-variant/60">
           <button
@@ -236,19 +270,38 @@ export function EventDetailsModal({
             Back to Events
           </button>
 
-          <button
-            type="button"
-            disabled={deadlinePassed}
-            onClick={() => onRegister(activeEvent)}
-            className={`min-h-[44px] inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-md font-label text-label-lg hover:scale-[1.02] active:scale-95 transition-transform duration-200 focus-visible:outline focus-visible:outline-2 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${styles.primaryBtn}`}
-          >
-            <span>{deadlinePassed ? 'Registration Closed' : 'Register Now'}</span>
-            {!deadlinePassed && (
+          {isAlreadyRegistered ? (
+            <button
+              type="button"
+              disabled
+              className="min-h-[44px] inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-md border border-emerald-400/55 bg-emerald-500/12 text-emerald-300 font-label text-label-lg whitespace-nowrap cursor-default"
+            >
               <span className="material-symbols-outlined text-base" aria-hidden="true">
-                arrow_forward
+                check_circle
               </span>
-            )}
-          </button>
+              <span>Already Registered</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={deadlinePassed}
+              onClick={() => onRegister(activeEvent)}
+              className={`min-h-[44px] inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded-md font-label text-label-lg hover:scale-[1.02] active:scale-95 transition-transform duration-200 focus-visible:outline focus-visible:outline-2 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${styles.primaryBtn}`}
+            >
+              <span>
+                {deadlinePassed
+                  ? 'Registration Closed'
+                  : isPendingPayment
+                    ? 'Complete Payment'
+                    : 'Register Now'}
+              </span>
+              {!deadlinePassed && (
+                <span className="material-symbols-outlined text-base" aria-hidden="true">
+                  arrow_forward
+                </span>
+              )}
+            </button>
+          )}
         </div>
       </div>
     </div>

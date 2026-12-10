@@ -12,12 +12,15 @@ import { Navbar } from './components/Navbar';
 import { ScheduleSection } from './components/ScheduleSection';
 import { SponsorsSection } from './components/SponsorsSection';
 import { type EventCategoryItem } from './data/festivalData';
+import { useMyRegistrations } from './utils/useMyRegistrations';
 
 export default function App() {
   const [showLoader, setShowLoader] = useState(true);
   const [selectedTrack, setSelectedTrack] = useState<EventCategoryItem | null>(null);
   const [registerEvent, setRegisterEvent] = useState<EventCategoryItem | null>(null);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const { registrationsByEventId, upsertRegistration, refreshRegistrations } =
+    useMyRegistrations();
 
   useEffect(() => {
     const handleQuotaExceeded = () => setQuotaExceeded(true);
@@ -79,6 +82,7 @@ export default function App() {
           <HeroSection />
           <AboutSection />
           <EventsSection
+            registrationsByEventId={registrationsByEventId}
             onSelectTrack={setSelectedTrack}
             onRegisterEvent={handleOpenRegistration}
           />
@@ -91,11 +95,23 @@ export default function App() {
 
       <EventDetailsModal
         selectedTrack={selectedTrack}
+        existingRegistration={
+          selectedTrack
+            ? registrationsByEventId[selectedTrack._id || selectedTrack.id] ?? null
+            : null
+        }
         onClose={handleCloseDetails}
         onRegister={handleOpenRegistration}
       />
       <EventRegistrationModal
         event={registerEvent}
+        existingRegistration={
+          registerEvent
+            ? registrationsByEventId[registerEvent._id || registerEvent.id] ?? null
+            : null
+        }
+        onRegistrationUpdated={upsertRegistration}
+        onRefreshRegistrations={refreshRegistrations}
         onClose={handleCloseRegistration}
       />
     </>

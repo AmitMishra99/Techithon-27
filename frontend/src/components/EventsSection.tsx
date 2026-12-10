@@ -6,9 +6,15 @@ import {
   type SubEventItem,
 } from '../data/festivalData';
 import { apiFetch } from '../utils/api';
+import {
+  isConfirmedRegistration,
+  isPendingPaymentRegistration,
+  type UserRegistrationSummary,
+} from '../utils/useMyRegistrations';
 import { useWaitCursor } from '../utils/waitCursor';
 
 interface EventsSectionProps {
+  registrationsByEventId?: Record<string, UserRegistrationSummary>;
   onSelectTrack: (category: EventCategoryItem) => void;
   onRegisterEvent: (event: EventCategoryItem) => void;
 }
@@ -186,7 +192,11 @@ function formatFee(fee: number): string {
   return fee === 0 ? 'Free' : `₹${fee.toLocaleString('en-IN')}`;
 }
 
-export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionProps) {
+export function EventsSection({
+  registrationsByEventId = {},
+  onSelectTrack,
+  onRegisterEvent,
+}: EventsSectionProps) {
   const [activeFilter, setActiveFilter] = useState<EventFilterCategory>('all');
   const [events, setEvents] = useState<EventCategoryItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -258,6 +268,9 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
   }, [loadEvents]);
 
   const activeEvents = events.filter((item) => item.isActive);
+  const registeredEventCount = activeEvents.filter((item) =>
+    isConfirmedRegistration(registrationsByEventId[item._id || item.id]),
+  ).length;
   const filteredEvents =
     activeFilter === 'all'
       ? activeEvents
@@ -272,6 +285,7 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
         <div className="flex flex-col gap-gutter-sm">
           <span className="font-mono text-label-sm text-secondary">
             TECHITHON &apos;27 · ACTIVE COMPETITIONS
+            {registeredEventCount > 0 ? ` · ${registeredEventCount} REGISTERED` : ''}
           </span>
           <h2 className="font-headline text-headline-lg-mobile md:text-display-lg text-on-surface text-balance">
             Competitions &amp; Events
@@ -442,14 +456,27 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
               event.rotateDirection === 'cw' ? 'group-hover:rotate-6' : 'group-hover:-rotate-6';
             const deadlinePassed =
               new Date().getTime() > new Date(event.registrationDeadline).getTime();
+            const existingRegistration =
+              registrationsByEventId[event._id || event.id] ?? null;
+            const isAlreadyRegistered = isConfirmedRegistration(existingRegistration);
+            const isPendingPayment =
+              !isAlreadyRegistered && isPendingPaymentRegistration(existingRegistration);
 
             return (
               <article
                 key={event.id}
-                className={`event-card group relative overflow-hidden rounded-lg bg-surface-container-low/90 backdrop-blur-md border border-outline-variant p-4 min-[380px]:p-5 sm:p-7 flex flex-col justify-between gap-5 transition-[transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1.5 ${styles.borderHover} ${styles.glow} h-full min-w-0`}
+                className={`event-card group relative overflow-hidden rounded-lg bg-surface-container-low/90 backdrop-blur-md border p-4 min-[380px]:p-5 sm:p-7 flex flex-col justify-between gap-5 transition-[transform,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-1.5 ${
+                  isAlreadyRegistered
+                    ? 'border-emerald-400/50 hover:border-emerald-400/80 hover:shadow-[0_16px_36px_rgba(16,185,129,0.16)]'
+                    : `border-outline-variant ${styles.borderHover} ${styles.glow}`
+                } h-full min-w-0`}
               >
                 <div
-                  className={`absolute inset-x-0 top-0 h-1 ${styles.topBar} opacity-40 group-hover:opacity-100 transition-opacity duration-300`}
+                  className={`absolute inset-x-0 top-0 h-1 ${
+                    isAlreadyRegistered
+                      ? 'bg-emerald-400 opacity-85 group-hover:opacity-100'
+                      : `${styles.topBar} opacity-40 group-hover:opacity-100`
+                  } transition-opacity duration-300`}
                   aria-hidden="true"
                 />
 
@@ -511,14 +538,34 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
                       <dt className="text-[10px] tracking-wider text-on-surface-variant/80">
                         STATUS
                       </dt>
-                      <dd className="text-on-surface truncate">
-                        {deadlinePassed ? 'Closed' : 'Open'}
-                      </dd>
+                      {isAlreadyRegistered ? (
+                        <dd
+                          title={`Registered (${existingRegistration?.registrationNumber || ''})`}
+                          className="text-emerald-400 font-semibold truncate"
+                        >
+                          Registered
+                          {existingRegistration?.registrationNumber
+                            ? ` · ${existingRegistration.registrationNumber}`
+                            : ''}
+                        </dd>
+                      ) : isPendingPayment ? (
+                        <dd className="text-amber-300 font-semibold truncate">
+                          Payment Pending
+                        </dd>
+                      ) : (
+                        <dd className="text-on-surface truncate">
+                          {deadlinePassed ? 'Closed' : 'Open'}
+                        </dd>
+                      )}
                     </div>
                   </dl>
                 </div>
 
-                <footer className="pt-4 border-t border-outline-variant/70 grid grid-cols-1 min-[350px]:grid-cols-2 gap-2.5 sm:gap-3">
+                <footer
+                  className={`pt-4 border-t border-outline-variant/70 grid grid-cols-1 ${
+                    isAlreadyRegistered ? 'min-[400px]:grid-cols-2' : 'min-[350px]:grid-cols-2'
+                  } gap-2.5 sm:gap-3`}
+                >
                   <button
                     type="button"
                     onClick={() => onSelectTrack(event)}
@@ -537,27 +584,54 @@ export function EventsSection({ onSelectTrack, onRegisterEvent }: EventsSectionP
                     <span>Details</span>
                   </button>
 
-                  <button
-                    type="button"
-                    disabled={deadlinePassed}
-                    onClick={() => onRegisterEvent(event)}
-                    aria-label={`Register for ${event.title}`}
-                    className={`group/reg relative overflow-hidden min-h-[44px] px-2.5 sm:px-3 py-2 rounded-md border font-label text-[13px] min-[380px]:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-[transform,background-color,border-color,color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 active:translate-y-0 active:scale-95 focus-visible:outline focus-visible:outline-2 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${styles.regButton}`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-500 group-hover/reg:translate-x-full"
-                    />
-                    <span>{deadlinePassed ? 'Closed' : 'Register'}</span>
-                    {!deadlinePassed && (
+                  {isAlreadyRegistered ? (
+                    <button
+                      type="button"
+                      disabled
+                      aria-label={`Already registered for ${event.title}`}
+                      className="min-h-[44px] px-2 sm:px-3 py-2 rounded-md border border-emerald-400/55 bg-emerald-500/12 text-emerald-300 font-label text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-default"
+                    >
                       <span
-                        className="material-symbols-outlined text-base transition-transform duration-200 group-hover/reg:translate-x-0.5"
+                        className="material-symbols-outlined text-base shrink-0"
                         aria-hidden="true"
                       >
-                        arrow_forward
+                        check_circle
                       </span>
-                    )}
-                  </button>
+                      <span>Already Registered</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={deadlinePassed}
+                      onClick={() => onRegisterEvent(event)}
+                      aria-label={
+                        isPendingPayment
+                          ? `Complete payment for ${event.title}`
+                          : `Register for ${event.title}`
+                      }
+                      className={`group/reg relative overflow-hidden min-h-[44px] px-2.5 sm:px-3 py-2 rounded-md border font-label text-[13px] min-[380px]:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-[transform,background-color,border-color,color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 active:translate-y-0 active:scale-95 focus-visible:outline focus-visible:outline-2 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${styles.regButton}`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-500 group-hover/reg:translate-x-full"
+                      />
+                      <span>
+                        {deadlinePassed
+                          ? 'Closed'
+                          : isPendingPayment
+                            ? 'Complete Payment'
+                            : 'Register'}
+                      </span>
+                      {!deadlinePassed && (
+                        <span
+                          className="material-symbols-outlined text-base transition-transform duration-200 group-hover/reg:translate-x-0.5"
+                          aria-hidden="true"
+                        >
+                          arrow_forward
+                        </span>
+                      )}
+                    </button>
+                  )}
                 </footer>
               </article>
             );
