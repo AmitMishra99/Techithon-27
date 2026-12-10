@@ -1,3 +1,4 @@
+import { getMailerDiagnostics } from "./mailer.js";
 import { getRazorpayDiagnostics } from "./razorpay.js";
 
 export function validateBackendEnv(env = process.env) {
@@ -41,12 +42,19 @@ export function validateBackendEnv(env = process.env) {
     warnings.push("RAZORPAY_WEBHOOK_SECRET is not configured");
   }
 
-  if (
-    !env.EMAIL_HOST?.trim() ||
-    !env.EMAIL_USER?.trim() ||
-    !env.EMAIL_PASS?.trim()
-  ) {
-    warnings.push("SMTP email environment variables are incomplete");
+  const mailDiagnostics = getMailerDiagnostics(env);
+  if (!mailDiagnostics.configured) {
+    warnings.push(
+      "Brevo email environment variables are incomplete (set BREVO_API_KEY and EMAIL_FROM_EMAIL or EMAIL_FROM)"
+    );
+    for (const issue of mailDiagnostics.issues) {
+      warnings.push(`Brevo configuration: ${issue}`);
+    }
+    if (mailDiagnostics.legacySmtpDetected) {
+      warnings.push(
+        "Legacy SMTP variables detected; Render blocks outbound SMTP ports, so configure BREVO_API_KEY for HTTPS delivery"
+      );
+    }
   }
 
   if (

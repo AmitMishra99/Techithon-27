@@ -4,6 +4,11 @@ import { describe, it } from "node:test";
 import { connectDB } from "../config/db.js";
 import { validateBackendEnv } from "../config/env.js";
 import {
+  getMailerDiagnostics,
+  readMailConfig,
+  verifyMailerConnection,
+} from "../config/mailer.js";
+import {
   getRazorpayClient,
   getRazorpayDiagnostics,
   normalizeRazorpayApiError,
@@ -1654,7 +1659,290 @@ describe("TECHITHON'27 Backend Complete Audit Test Suite", () => {
       server.close();
     }
   });
+
+  it("23. Brevo transactional email API: config validation, retries, failure safety, duplicate prevention, and test registration delivery", async () => {
+    // 1) Sanitization & diagnostics detect accidental xsmtpsib- SMTP key vs xkeysib- API key
+    const smtpKeyDiag = getMailerDiagnostics({
+      BREVO_API_KEY: "xsmtpsib-wrong-key",
+      EMAIL_FROM: "TECHITHON'27 <noreply@techithon.dev>",
+    });
+    assert.equal(smtpKeyDiag.configured, false);
+    assert.ok(smtpKeyDiag.issues.some((i) => i.includes("xsmtpsib-")));
+
+    const validMailConfig = readMailConfig({
+      BREVO_API_KEY: ' "xkeysib-valid-api-key-1234567890" \n',
+      EMAIL_FROM: "TECHITHON'27 <events@techithon.dev>",
+    });
+    assert.equal(validMailConfig.configured, true);
+    assert.equal(validMailConfig.apiKey, "xkeysib-valid-api-key-1234567890");
+    assert.equal(validMailConfig.senderEmail, "events@techithon.dev");
+    assert.equal(validMailConfig.senderName, "TECHITHON'27");
+    assert.ok(!validMailConfig.apiKeyMasked.includes("1234567890"));
+
+    // 2) Startup verification uses Brevo HTTPS account endpoint (no SMTP port 587)
+    const verifiedOk = await verifyMailerConnection({
+      env: {
+        BREVO_API_KEY: "xkeysib-test-key-00001111",
+        EMAIL_FROM_EMAIL: "noreply@techithon.dev",
+        EMAIL_FROM_NAME: "TECHITHON'27",
+      },
+      fetchFn: async (url, init) => {
+        assert.equal(url, "https://api.brevo.com/v3/account");
+        assert.equal(init.method, "GET");
+        assert.equal(init.headers["api-key"], "xkeysib-test-key-00001111");
+        return new Response(JSON.stringify({ email: "noreply@techithon.dev" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    });
+    assert.equal(verifiedOk, true);
+
+    const verifiedAuthFail = await verifyMailerConnection({
+      env: {
+        BREVO_API_KEY: "xkeysib-bad-key-00001111",
+        EMAIL_FROM_EMAIL: "noreply@techithon.dev",
+      },
+      fetchFn: async () =>
+        new Response(
+          JSON.stringify({ code: "unauthorized", message: "Key not found" }),
+          { status: 401, headers: { "Content-Type": "application/json" } }
+        ),
+    });
+    assert.equal(verifiedAuthFail, false);
+
+    // 3) Transient failure retry (503 -> 201) succeeds while permanent 400 fails immediately without retries
+    let retryCalls = 0;
+    const brevoPayloads = [];
+    const testEnv = {
+      BREVO_API_KEY: "xkeysib-live-test-key-9999",
+      EMAIL_FROM_EMAIL: "confirm@techithon.dev",
+      EMAIL_FROM_NAME: "TECHITHON'27",
+    };
+
+    const retryResult = await sendRegistrationEmail(
+      {
+        _id: "65f000000000000000000901",
+        registrationNumber: "TECH27-REG-0901",
+        eventName: "Code Combat",
+        registrationType: "individual",
+        teamName: "AlgoRacer",
+        teamSize: 1,
+        registrationFee: 0,
+        leader: { name: "Neha", email: "neha@ace.edu" },
+        members: [],
+      },
+      {
+        env: testEnv,
+        retryDelaysMs: [1, 1],
+        fetchFn: async (url, init) => {
+          assert.equal(url, "https://api.brevo.com/v3/smtp/email");
+          retryCalls += 1;
+          if (retryCalls === 1) {
+            return new Response(
+              JSON.stringify({ code: "service_unavailable", message: "Try again" }),
+              { status: 503, headers: { "Content-Type": "application/json" } }
+            );
+          }
+          brevoPayloads.push(JSON.parse(init.body));
+          return new Response(JSON.stringify({ messageId: "<msg-brevo-1>" }), {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      }
+    );
+    assert.equal(retryResult.success, true);
+    assert.equal(retryResult.overallStatus, "sent");
+    assert.equal(retryCalls, 2);
+    assert.equal(brevoPayloads.length, 1);
+    assert.equal(brevoPayloads[0].sender.email, "confirm@techithon.dev");
+    assert.equal(brevoPayloads[0].to[0].email, "neha@ace.edu");
+    assert.ok(brevoPayloads[0].subject.includes("Code Combat"));
+    assert.ok(brevoPayloads[0].htmlContent.includes("TECH27-REG-0901"));
+    assert.ok(brevoPayloads[0].textContent.includes("TECH27-REG-0901"));
+
+    let nonRetryCalls = 0;
+    const permFailResult = await sendRegistrationEmail(
+      {
+        _id: "65f000000000000000000902",
+        registrationNumber: "TECH27-REG-0902",
+        eventName: "Code Combat",
+        registrationType: "individual",
+        teamSize: 1,
+        registrationFee: 0,
+        leader: { name: "Bad", email: "bad@ace.edu" },
+        members: [],
+      },
+      {
+        env: testEnv,
+        retryDelaysMs: [1, 1],
+        fetchFn: async () => {
+          nonRetryCalls += 1;
+          return new Response(
+            JSON.stringify({ code: "invalid_parameter", message: "Unverified sender" }),
+            { status: 400, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      }
+    );
+    assert.equal(permFailResult.success, false);
+    assert.equal(permFailResult.overallStatus, "failed");
+    assert.equal(nonRetryCalls, 1, "Permanent 400 errors must not be retried");
+    assert.ok(permFailResult.results[0].error.includes("Unverified sender"));
+
+    // 4) Duplicate prevention: already-sent registration & partial retry never re-send delivered emails
+    let dupCallCount = 0;
+    const dupRes = await sendRegistrationEmail(
+      {
+        _id: "65f000000000000000000903",
+        registrationNumber: "TECH27-REG-0903",
+        eventName: "Code Combat",
+        registrationType: "individual",
+        teamSize: 1,
+        registrationFee: 0,
+        emailStatus: "sent",
+        emailSentAt: new Date("2027-03-01T10:00:00Z"),
+        leader: { name: "Neha", email: "neha@ace.edu" },
+        members: [],
+      },
+      {
+        env: testEnv,
+        fetchFn: async () => {
+          dupCallCount += 1;
+          return new Response(JSON.stringify({ messageId: "<dup>" }), { status: 201 });
+        },
+      }
+    );
+    assert.equal(dupRes.success, true);
+    assert.equal(dupRes.skippedDuplicate, true);
+    assert.equal(dupCallCount, 0);
+
+    const partialSentEmails = [];
+    const partialRetryRes = await sendRegistrationEmail(
+      {
+        _id: "65f000000000000000000904",
+        registrationNumber: "TECH27-REG-0904",
+        eventName: "Hackithon 24H",
+        registrationType: "team",
+        teamName: "RetrySquad",
+        teamSize: 2,
+        registrationFee: 0,
+        emailStatus: "partial",
+        emailDeliveryResults: [
+          { email: "lead@ace.edu", role: "leader", status: "sent", sentAt: new Date() },
+          { email: "member@ace.edu", role: "member", status: "failed", error: "Timeout" },
+        ],
+        leader: { name: "Lead", email: "lead@ace.edu" },
+        members: [{ name: "Member", email: "member@ace.edu" }],
+      },
+      {
+        env: testEnv,
+        retryDelaysMs: [1],
+        fetchFn: async (_url, init) => {
+          const parsed = JSON.parse(init.body);
+          partialSentEmails.push(parsed.to[0].email);
+          return new Response(JSON.stringify({ messageId: "<retry-ok>" }), {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      }
+    );
+    assert.equal(partialRetryRes.success, true);
+    assert.equal(partialRetryRes.overallStatus, "sent");
+    assert.deepEqual(partialSentEmails, ["member@ace.edu"]);
+
+    // 5) Test registration flow via controller: Brevo success delivers & failure does NOT roll back registration
+    const db = makeInMemoryModels([
+      {
+        _id: "65f000000000000000000999",
+        title: "Robo Race",
+        category: "Robotics",
+        registrationType: "individual",
+        minTeamSize: 1,
+        maxTeamSize: 1,
+        registrationFee: 0,
+        isActive: true,
+        registrationDeadline: new Date("2027-03-14T23:59:59+05:30"),
+      },
+    ]);
+
+    let failEmailNext = false;
+    const regCtrl = createRegistrationController({
+      EventModel: db.EventModel,
+      RegistrationModel: db.RegistrationModel,
+      generateNumber: db.generateNumber,
+      sendEmail: (reg) =>
+        sendRegistrationEmail(reg, {
+          env: testEnv,
+          retryDelaysMs: [1],
+          fetchFn: async () => {
+            if (failEmailNext) {
+              return new Response(
+                JSON.stringify({ code: "unauthorized", message: "Invalid key" }),
+                { status: 401, headers: { "Content-Type": "application/json" } }
+              );
+            }
+            return new Response(JSON.stringify({ messageId: "<reg-test-1>" }), {
+              status: 201,
+              headers: { "Content-Type": "application/json" },
+            });
+          },
+        }),
+      isValidObjectId: () => true,
+    });
+
+    const okRegRes = makeRes();
+    await regCtrl.createRegistration(
+      {
+        user: { uid: "uid_brevo_ok", email: "winner@ace.edu", emailVerified: true },
+        params: { eventId: "65f000000000000000000999" },
+        body: {
+          teamName: "SpeedBot",
+          leader: {
+            name: "Aarav",
+            phone: "9876543210",
+            collegeName: "ACE",
+            branch: "MECH",
+            year: "TE",
+          },
+          members: [],
+        },
+      },
+      okRegRes
+    );
+    assert.equal(okRegRes.statusCode, 201);
+    assert.equal(okRegRes.body.success, true);
+    assert.equal(okRegRes.body.registration.emailStatus, "sent");
+
+    failEmailNext = true;
+    const resilientRegRes = makeRes();
+    await regCtrl.createRegistration(
+      {
+        user: { uid: "uid_brevo_fail", email: "resilient@ace.edu", emailVerified: true },
+        params: { eventId: "65f000000000000000000999" },
+        body: {
+          teamName: "BackupBot",
+          leader: {
+            name: "Diya",
+            phone: "9876543211",
+            collegeName: "ACE",
+            branch: "CS",
+            year: "SE",
+          },
+          members: [],
+        },
+      },
+      resilientRegRes
+    );
+    assert.equal(resilientRegRes.statusCode, 201);
+    assert.equal(resilientRegRes.body.success, true);
+    assert.equal(resilientRegRes.body.registration.emailStatus, "failed");
+    assert.equal(db.registrations.length, 2);
+  });
 });
+
 
 
 

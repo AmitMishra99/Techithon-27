@@ -104,6 +104,15 @@ export function createRegistrationController(overrides = {}) {
   };
 
   const dispatchFreeRegistrationEmail = async (registration) => {
+    if (registration.emailStatus === "sent") {
+      return {
+        emailStatus: "sent",
+        emailDeliveryResults: Array.isArray(registration.emailDeliveryResults)
+          ? registration.emailDeliveryResults
+          : [],
+      };
+    }
+
     let emailResult = {
       success: false,
       overallStatus: "failed",
@@ -124,7 +133,6 @@ export function createRegistrationController(overrides = {}) {
     const emailStatus =
       emailResult.overallStatus ||
       (emailResult.success ? "sent" : "failed");
-    const emailSentAt = emailResult.sentCount > 0 ? new Date() : null;
     const emailDeliveryResults = Array.isArray(emailResult.results)
       ? emailResult.results.map((entry) => ({
           email: entry.email,
@@ -135,19 +143,26 @@ export function createRegistrationController(overrides = {}) {
         }))
       : [];
 
-    try {
-      await deps.RegistrationModel.findByIdAndUpdate(registration._id, {
-        $set: {
-          emailStatus,
-          emailSentAt,
-          emailDeliveryResults,
-        },
-      });
-    } catch (updateError) {
-      console.error(
-        `Failed to update emailStatus for ${registration.registrationNumber}:`,
-        updateError.message
-      );
+    if (!emailResult.skippedDuplicate) {
+      const emailSentAt =
+        emailResult.sentCount > 0
+          ? new Date()
+          : registration.emailSentAt || null;
+
+      try {
+        await deps.RegistrationModel.findByIdAndUpdate(registration._id, {
+          $set: {
+            emailStatus,
+            emailSentAt,
+            emailDeliveryResults,
+          },
+        });
+      } catch (updateError) {
+        console.error(
+          `Failed to update emailStatus for ${registration.registrationNumber}:`,
+          updateError.message
+        );
+      }
     }
 
     return { emailStatus, emailDeliveryResults };

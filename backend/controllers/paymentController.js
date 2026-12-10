@@ -159,6 +159,18 @@ export function createPaymentController(overrides = {}) {
       };
     }
 
+    if (newlyPaidRegistration.emailStatus === "sent") {
+      const latestPayment =
+        updatedPayment || (await deps.PaymentModel.findById(paymentRecordId));
+      return {
+        alreadyProcessed: false,
+        registration: newlyPaidRegistration,
+        payment: latestPayment,
+        emailDispatched: false,
+        emailStatus: "sent",
+      };
+    }
+
     let emailResult = {
       success: false,
       overallStatus: "failed",
@@ -179,7 +191,10 @@ export function createPaymentController(overrides = {}) {
     const emailStatus =
       emailResult.overallStatus ||
       (emailResult.success ? "sent" : "failed");
-    const emailSentAt = emailResult.sentCount > 0 ? new Date() : null;
+    const emailSentAt =
+      emailResult.sentCount > 0
+        ? new Date()
+        : newlyPaidRegistration.emailSentAt || null;
     const emailDeliveryResults = Array.isArray(emailResult.results)
       ? emailResult.results.map((entry) => ({
           email: entry.email,
@@ -190,18 +205,28 @@ export function createPaymentController(overrides = {}) {
         }))
       : [];
 
-    const finalizedRegistration =
-      (await deps.RegistrationModel.findByIdAndUpdate(
-        newlyPaidRegistration._id,
-        {
-          $set: {
-            emailStatus,
-            emailSentAt,
-            emailDeliveryResults,
-          },
-        },
-        { returnDocument: "after" }
-      )) || newlyPaidRegistration;
+    let finalizedRegistration = newlyPaidRegistration;
+    if (!emailResult.skippedDuplicate) {
+      try {
+        finalizedRegistration =
+          (await deps.RegistrationModel.findByIdAndUpdate(
+            newlyPaidRegistration._id,
+            {
+              $set: {
+                emailStatus,
+                emailSentAt,
+                emailDeliveryResults,
+              },
+            },
+            { returnDocument: "after" }
+          )) || newlyPaidRegistration;
+      } catch (updateError) {
+        console.error(
+          `Failed to update emailStatus for ${newlyPaidRegistration.registrationNumber}:`,
+          updateError?.message || updateError
+        );
+      }
+    }
 
     const latestPayment =
       updatedPayment || (await deps.PaymentModel.findById(paymentRecordId));
@@ -210,7 +235,7 @@ export function createPaymentController(overrides = {}) {
       alreadyProcessed: false,
       registration: finalizedRegistration,
       payment: latestPayment,
-      emailDispatched: true,
+      emailDispatched: !emailResult.skippedDuplicate,
       emailStatus,
     };
   }

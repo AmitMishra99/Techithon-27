@@ -1,8 +1,11 @@
 import {
   getMailerFrom,
-  getTransporter,
   isMailerConfigured,
+  readMailConfig,
+  sendTransactionalEmail,
 } from "../config/mailer.js";
+
+const inFlightRegistrationEmails = new Set();
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -268,6 +271,20 @@ export function buildRegistrationReceiptEmail(registration) {
   return { subject, html, text };
 }
 
+function resolveRecipientDisplayName(registration, email, role) {
+  if (role === "leader") {
+    return sanitizeHeaderText(registration?.leader?.name || "");
+  }
+  const members = Array.isArray(registration?.members)
+    ? registration.members
+    : [];
+  const matched = members.find(
+    (m) =>
+      typeof m?.email === "string" && m.email.trim().toLowerCase() === email
+  );
+  return sanitizeHeaderText(matched?.name || "");
+}
+
 export async function sendRegistrationEmail(registration, options = {}) {
   const recipients = resolveReceiptRecipients(registration);
   if (recipients.length === 0) {
@@ -282,111 +299,209 @@ export async function sendRegistrationEmail(registration, options = {}) {
     };
   }
 
-  const transporterOverride = options.transporter;
-  const skipConfigCheck = Boolean(transporterOverride);
-
-  if (!skipConfigCheck && !isMailerConfigured()) {
-    const reason = "SMTP email service is not configured";
-    console.warn(
-      `Confirmation email skipped for ${registration.registrationNumber}: SMTP credentials not configured.`
-    );
-    return {
-      success: false,
-      overallStatus: "failed",
-      sentCount: 0,
-      failedCount: recipients.length,
-      totalRecipients: recipients.length,
-      results: recipients.map((recipient) => ({
-        email: recipient.email,
-        role: recipient.role,
-        status: "failed",
-        sentAt: null,
-        error: reason,
-      })),
-      error: reason,
-    };
-  }
-
-  const transporter = transporterOverride || getTransporter();
-  if (!transporter) {
-    const reason = "Email transporter unavailable";
-    return {
-      success: false,
-      overallStatus: "failed",
-      sentCount: 0,
-      failedCount: recipients.length,
-      totalRecipients: recipients.length,
-      results: recipients.map((recipient) => ({
-        email: recipient.email,
-        role: recipient.role,
-        status: "failed",
-        sentAt: null,
-        error: reason,
-      })),
-      error: reason,
-    };
-  }
-
-  const fromAddress = options.from || getMailerFrom();
-  const { subject, html, text } = buildRegistrationReceiptEmail(registration);
-
-  const results = [];
-  let sentCount = 0;
-  let failedCount = 0;
-
-  for (const recipient of recipients) {
-    try {
-      const info = await transporter.sendMail({
-        from: fromAddress,
-        to: recipient.email,
-        subject,
-        text,
-        html,
-      });
-
-      sentCount += 1;
-      results.push({
-        email: recipient.email,
-        role: recipient.role,
-        status: "sent",
-        sentAt: new Date(),
-        messageId: info?.messageId,
-        error: "",
-      });
-    } catch (error) {
-      failedCount += 1;
-      const safeError =
-        sanitizeHeaderText(error?.message || "Email delivery failed").slice(0, 240) ||
-        "Email delivery failed";
-
-      console.error(
-        `Failed to send registration email for ${registration.registrationNumber} to ${recipient.role} (${recipient.email}):`,
-        safeError
-      );
-
-      results.push({
-        email: recipient.email,
-        role: recipient.role,
-        status: "failed",
-        sentAt: null,
-        error: safeError,
-      });
+  const forceResend = Boolean(options.forceResend);
+  const existingDeliveryMap = new Map();
+  if (Array.isArray(registration?.emailDeliveryResults)) {
+    for (const entry of registration.emailDeliveryResults) {
+      const normalized =
+        typeof entry?.email === "string"
+          ? entry.email.trim().toLowerCase()
+          : "";
+      if (normalized && entry?.status === "sent") {
+        existingDeliveryMap.set(normalized, entry);
+      }
     }
   }
 
-  const overallStatus =
-    sentCount > 0 && failedCount === 0
-      ? "sent"
-      : sentCount > 0
-        ? "partial"
-        : "failed";
+  if (
+    !forceResend &&
+    (registration?.emailStatus === "sent" ||
+      recipients.every((r) => existingDeliveryMap.has(r.email)))
+  ) {
+    console.info(
+      `Duplicate confirmation email prevented for ${registration?.registrationNumber || registration?._id || "registration"}: already marked as sent.`
+    );
+    return {
+      success: true,
+      overallStatus: "sent",
+      skippedDuplicate: true,
+      sentCount: 0,
+      failedCount: 0,
+      totalRecipients: recipients.length,
+      results: recipients.map((recipient) => {
+        const previous = existingDeliveryMap.get(recipient.email);
+        return {
+          email: recipient.email,
+          role: recipient.role,
+          status: "sent",
+          sentAt: previous?.sentAt || registration?.emailSentAt || null,
+          error: "",
+        };
+      }),
+    };
+  }
 
-  return {
-    success: overallStatus === "sent",
-    overallStatus,
-    sentCount,
-    failedCount,
-    totalRecipients: recipients.length,
-    results,
-  };
+  const lockKey = registration?._id ? String(registration._id) : "";
+  if (!forceResend && lockKey && inFlightRegistrationEmails.has(lockKey)) {
+    console.warn(
+      `Duplicate confirmation email suppressed for ${registration?.registrationNumber || lockKey}: delivery already in progress.`
+    );
+    return {
+      success: false,
+      overallStatus: registration?.emailStatus || "pending",
+      skippedDuplicate: true,
+      sentCount: 0,
+      failedCount: 0,
+      totalRecipients: recipients.length,
+      results: [],
+    };
+  }
+
+  if (lockKey) {
+    inFlightRegistrationEmails.add(lockKey);
+  }
+
+  try {
+    const transporterOverride = options.transporter;
+    const env = options.env || process.env;
+    const skipConfigCheck = Boolean(transporterOverride);
+
+    if (!skipConfigCheck && !isMailerConfigured(env)) {
+      const mailConfig = readMailConfig(env);
+      const reason =
+        mailConfig.issues[0] || "Brevo email service is not configured";
+      console.warn(
+        `Confirmation email skipped for ${registration?.registrationNumber || "registration"}: ${reason}`
+      );
+      return {
+        success: false,
+        overallStatus: "failed",
+        sentCount: 0,
+        failedCount: recipients.length,
+        totalRecipients: recipients.length,
+        results: recipients.map((recipient) => ({
+          email: recipient.email,
+          role: recipient.role,
+          status: "failed",
+          sentAt: null,
+          error: reason,
+        })),
+        error: reason,
+      };
+    }
+
+    const fromAddress = options.from || getMailerFrom(env);
+    const { subject, html, text } = buildRegistrationReceiptEmail(registration);
+
+    const results = [];
+    let sentCount = 0;
+    let totalDeliveredCount = 0;
+    let failedCount = 0;
+
+    for (const recipient of recipients) {
+      const previous = existingDeliveryMap.get(recipient.email);
+      if (!forceResend && previous) {
+        totalDeliveredCount += 1;
+        results.push({
+          email: recipient.email,
+          role: recipient.role,
+          status: "sent",
+          sentAt: previous.sentAt || null,
+          error: "",
+        });
+        continue;
+      }
+
+      try {
+        let info;
+        if (transporterOverride) {
+          info = await transporterOverride.sendMail({
+            from: fromAddress,
+            to: recipient.email,
+            subject,
+            text,
+            html,
+          });
+        } else {
+          const recipientName = resolveRecipientDisplayName(
+            registration,
+            recipient.email,
+            recipient.role
+          );
+          info = await sendTransactionalEmail(
+            {
+              to: [
+                {
+                  email: recipient.email,
+                  ...(recipientName ? { name: recipientName } : {}),
+                },
+              ],
+              subject,
+              htmlContent: html,
+              textContent: text,
+              tags: ["techithon-27", "registration-confirmation"],
+            },
+            {
+              env,
+              from: options.from,
+              fetchFn: options.fetchFn,
+              timeoutMs: options.timeoutMs,
+              retryDelaysMs: options.retryDelaysMs,
+            }
+          );
+        }
+
+        sentCount += 1;
+        totalDeliveredCount += 1;
+        results.push({
+          email: recipient.email,
+          role: recipient.role,
+          status: "sent",
+          sentAt: new Date(),
+          messageId: info?.messageId || "",
+          error: "",
+        });
+      } catch (error) {
+        failedCount += 1;
+        const safeError =
+          sanitizeHeaderText(error?.message || "Email delivery failed").slice(
+            0,
+            240
+          ) || "Email delivery failed";
+
+        console.error(
+          `Failed to send registration email for ${registration?.registrationNumber || "registration"} to ${recipient.role} (${recipient.email}):`,
+          safeError
+        );
+
+        results.push({
+          email: recipient.email,
+          role: recipient.role,
+          status: "failed",
+          sentAt: null,
+          error: safeError,
+        });
+      }
+    }
+
+    const overallStatus =
+      totalDeliveredCount > 0 && failedCount === 0
+        ? "sent"
+        : totalDeliveredCount > 0
+          ? "partial"
+          : "failed";
+
+    return {
+      success: overallStatus === "sent",
+      overallStatus,
+      sentCount,
+      failedCount,
+      totalRecipients: recipients.length,
+      results,
+    };
+  } finally {
+    if (lockKey) {
+      inFlightRegistrationEmails.delete(lockKey);
+    }
+  }
 }
