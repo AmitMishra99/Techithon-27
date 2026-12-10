@@ -3,9 +3,10 @@ import { TechithonLogo } from './InstitutionLogos';
 
 interface LaunchLoaderProps {
   onComplete: () => void;
+  onOpening?: () => void;
 }
 
-export function LaunchLoader({ onComplete }: LaunchLoaderProps) {
+export function LaunchLoader({ onComplete, onOpening }: LaunchLoaderProps) {
   const [progress, setProgress] = useState(0);
   const [isOpening, setIsOpening] = useState(false);
 
@@ -34,6 +35,7 @@ export function LaunchLoader({ onComplete }: LaunchLoaderProps) {
       } else {
         openTimeout = window.setTimeout(() => {
           setIsOpening(true);
+          onOpening?.();
           finishTimeout = window.setTimeout(() => {
             onComplete();
           }, prefersReducedMotion ? 120 : 260);

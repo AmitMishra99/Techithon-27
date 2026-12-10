@@ -18,6 +18,7 @@ import { useGsapScroll } from './utils/useGsapScroll';
 
 export default function App() {
   const [showLoader, setShowLoader] = useState(true);
+  const [heroAnimated, setHeroAnimated] = useState(false);
   const [selectedTrack, setSelectedTrack] = useState<EventCategoryItem | null>(null);
   const [registerEvent, setRegisterEvent] = useState<EventCategoryItem | null>(null);
   const [quotaExceeded, setQuotaExceeded] = useState(false);
@@ -34,8 +35,13 @@ export default function App() {
     };
   }, []);
 
+  const handleLoaderOpening = useCallback(() => {
+    setHeroAnimated(true);
+  }, []);
+
   const handleLoaderComplete = useCallback(() => {
     setShowLoader(false);
+    setHeroAnimated(true);
   }, []);
 
   const handleCloseDetails = useCallback(() => {
@@ -69,7 +75,12 @@ export default function App() {
           </span>
         </div>
       )}
-      {showLoader && <LaunchLoader onComplete={handleLoaderComplete} />}
+      {showLoader && (
+        <LaunchLoader
+          onOpening={handleLoaderOpening}
+          onComplete={handleLoaderComplete}
+        />
+      )}
       <CyberCursor />
       <CyberScene />
 
@@ -83,7 +94,7 @@ export default function App() {
         <Navbar />
 
         <main className="flex-1">
-          <HeroSection isLoaded={!showLoader} />
+          <HeroSection isLoaded={heroAnimated} />
           <AboutSection />
           <EventsSection
             registrationsByEventId={registrationsByEventId}
