@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ABOUT_PAIRS, type AccentTone } from '../data/festivalData';
 import {
   Atharva25YearsLogo,
@@ -6,6 +8,8 @@ import {
   MumbaiUniversityLogo,
   NaacBadgeLogo,
 } from './InstitutionLogos';
+
+gsap.registerPlugin(ScrollTrigger);
 
 const ACCENT_STYLES: Record<
   AccentTone,
@@ -29,18 +33,72 @@ const ACCENT_STYLES: Record<
 };
 
 export function AboutSection() {
+  const sectionRef = useRef<HTMLElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) return;
+
+    const ctx = gsap.context(() => {
+      // 1. Text coming from bottom to top (smooth 2.2s duration)
+      const textContent = section.querySelectorAll('.about-text-content');
+      gsap.fromTo(
+        textContent,
+        { opacity: 0, y: 80 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 2.2,
+          ease: 'power2.out',
+          scrollTrigger: {
+            trigger: section,
+            start: 'top 82%',
+            toggleActions: 'play none none none',
+          },
+        }
+      );
+
+      // 2. The four institutional cards coming from left to right (smooth 2.5s duration, staggered)
+      const badgeCards = section.querySelectorAll('.institution-badge-card');
+      if (badgeCards.length > 0) {
+        gsap.fromTo(
+          badgeCards,
+          { opacity: 0, x: -90, y: 15 },
+          {
+            opacity: 1,
+            x: 0,
+            y: 0,
+            duration: 2.5,
+            stagger: 0.25,
+            ease: 'power2.out',
+            scrollTrigger: {
+              trigger: section,
+              start: 'top 82%',
+              toggleActions: 'play none none none',
+            },
+          }
+        );
+      }
+    }, section);
+
+    return () => ctx.revert();
+  }, []);
+
   return (
     <section
+      ref={sectionRef}
       id="about"
       className="bg-surface-dim/75 backdrop-blur-sm border-y border-outline-variant/50 py-12 md:py-section"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-gutter-lg md:px-page-margin flex flex-col gap-12 md:gap-section">
         {/* Section Header + Properly Aligned Circular Institutional Badges */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center gsap-reveal-header">
-          <div className="lg:col-span-7 flex flex-col gap-gutter-sm sm:gap-gutter-md">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
+          <div className="lg:col-span-7 flex flex-col gap-gutter-sm sm:gap-gutter-md about-text-content">
             <div className="flex items-center gap-gutter-sm">
               <span className="material-symbols-outlined text-primary" aria-hidden="true">
                 hub
@@ -64,25 +122,25 @@ export function AboutSection() {
 
           <div className="lg:col-span-5">
             <div className="rounded-lg bg-surface-container-low/90 border border-outline-variant p-4 sm:p-6 grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 items-start justify-items-center">
-              <div className="flex flex-col items-center gap-2 text-center">
+              <div className="flex flex-col items-center gap-2 text-center institution-badge-card">
                 <AtharvaCollegeLogo className="w-16 h-16 sm:w-16 sm:h-16 lg:w-14 lg:h-14 xl:w-16 xl:h-16 glow-cyan" />
                 <span className="font-mono text-[11px] text-on-surface-variant leading-tight">
                   ACE Mumbai
                 </span>
               </div>
-              <div className="flex flex-col items-center gap-2 text-center">
+              <div className="flex flex-col items-center gap-2 text-center institution-badge-card">
                 <NaacBadgeLogo className="w-16 h-16 sm:w-16 sm:h-16 lg:w-14 lg:h-14 xl:w-16 xl:h-16 glow-magenta" />
                 <span className="font-mono text-[11px] text-on-surface-variant leading-tight">
                   NAAC Grade A+
                 </span>
               </div>
-              <div className="flex flex-col items-center gap-2 text-center">
+              <div className="flex flex-col items-center gap-2 text-center institution-badge-card">
                 <Atharva25YearsLogo className="w-16 h-16 sm:w-16 sm:h-16 lg:w-14 lg:h-14 xl:w-16 xl:h-16 glow-blue" />
                 <span className="font-mono text-[11px] text-on-surface-variant leading-tight">
                   25 Years Legacy
                 </span>
               </div>
-              <div className="flex flex-col items-center gap-2 text-center">
+              <div className="flex flex-col items-center gap-2 text-center institution-badge-card">
                 <MumbaiUniversityLogo className="w-16 h-16 sm:w-16 sm:h-16 lg:w-14 lg:h-14 xl:w-16 xl:h-16 glow-cyan" />
                 <span className="font-mono text-[11px] text-on-surface-variant leading-tight">
                   Mumbai Univ.
