@@ -14,11 +14,11 @@ export function useGsapScroll() {
       gsap.utils.toArray<HTMLElement>('.gsap-reveal-header').forEach((el) => {
         gsap.fromTo(
           el,
-          { opacity: 0, y: 35 },
+          { opacity: 0, y: 40 },
           {
             opacity: 1,
             y: 0,
-            duration: 0.85,
+            duration: 0.9,
             ease: 'power3.out',
             scrollTrigger: {
               trigger: el,
@@ -29,51 +29,30 @@ export function useGsapScroll() {
         );
       });
 
-      // 2. Animate cards and grid items entering from left, right, and bottom with staggered effect
+      // 2. Animate all cards (events, sponsors, features, schedule items) from bottom to top with staggered timing
       gsap.utils.toArray<HTMLElement>('.gsap-card-container').forEach((container) => {
         const cards = container.querySelectorAll(
           '.event-card, .sponsor-card, .feature-card, .schedule-item, .about-pair, article, figure'
         );
 
         cards.forEach((card, index) => {
-          // Determine direction: left, right, or bottom
-          const mod = index % 3;
-          let xStart = 0;
-          let yStart = 50;
-
-          if (mod === 0) {
-            // From Left
-            xStart = -50;
-            yStart = 20;
-          } else if (mod === 1) {
-            // From Bottom
-            xStart = 0;
-            yStart = 60;
-          } else {
-            // From Right
-            xStart = 50;
-            yStart = 20;
-          }
-
           gsap.fromTo(
             card,
             {
               opacity: 0,
-              x: xStart,
-              y: yStart,
-              scale: 0.97,
+              y: 75,
+              scale: 0.96,
             },
             {
               opacity: 1,
-              x: 0,
               y: 0,
               scale: 1,
-              duration: 0.8,
-              delay: (index % 3) * 0.08,
+              duration: 0.85,
+              delay: (index % 3) * 0.1,
               ease: 'power3.out',
               scrollTrigger: {
                 trigger: card,
-                start: 'top 88%',
+                start: 'top 90%',
                 toggleActions: 'play none none none',
               },
             }
