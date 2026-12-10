@@ -32,68 +32,6 @@ export function AboutSection() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) return;
-
-    let rafId = 0;
-
-    const updateParallax = () => {
-      const isDesktop = window.innerWidth >= 1024;
-      const itemsAll = container.querySelectorAll<HTMLElement>(
-        '.about-achievement, .about-media-slot'
-      );
-
-      if (!isDesktop) {
-        itemsAll.forEach((el) => {
-          el.style.transform = 'none';
-        });
-        return;
-      }
-
-      const vh = window.innerHeight || 800;
-      const pairs = container.querySelectorAll<HTMLElement>('.about-pair');
-
-      pairs.forEach((pair) => {
-        const pairRect = pair.getBoundingClientRect();
-        const isReached = pairRect.top <= vh * 0.86;
-        const items = pair.querySelectorAll<HTMLElement>('.about-achievement, .about-media-slot');
-
-        items.forEach((el) => {
-          const speed = parseFloat(el.getAttribute('data-parallax-speed') || '0.06');
-          const rawOffset = (pairRect.top - vh * 0.5) * speed * -0.28;
-          const offset = Math.max(-14, Math.min(14, rawOffset));
-
-          if (isReached) {
-            el.style.transform = `translate3d(0, ${offset.toFixed(1)}px, 0) scale(1)`;
-          } else {
-            el.style.transform = `translate3d(0, ${(24 + offset).toFixed(1)}px, 0) scale(0.98)`;
-          }
-        });
-      });
-    };
-
-    const scheduleParallax = () => {
-      if (rafId) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = 0;
-        updateParallax();
-      });
-    };
-
-    updateParallax();
-    window.addEventListener('scroll', scheduleParallax, { passive: true });
-    window.addEventListener('resize', scheduleParallax);
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      window.removeEventListener('scroll', scheduleParallax);
-      window.removeEventListener('resize', scheduleParallax);
-    };
-  }, []);
-
   return (
     <section
       id="about"
