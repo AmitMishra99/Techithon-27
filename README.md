@@ -1,4 +1,4 @@
-# TECHITHON'27 — Official Tech Fest Website
+# TECHITHON'27 — Tech Fest Website
 
 A modern, full-stack event management and registration platform developed for **TECHITHON'27**, a technical festival at Atharva University.
 
